@@ -37,11 +37,10 @@ Change exactly one line, the one marked `EDIT`:
 
 ```yaml
   workflow_run:
-    workflows: [CI, mergebot]   # EDIT: replace CI with the `name:` of your CI workflow
+    workflows: [CI]   # EDIT: replace CI with the `name:` of your CI workflow
 ```
 
-Use the `name:` at the top of your CI file, not its filename. Leave `mergebot`
-in the list.
+Use the `name:` at the top of your CI file, not its filename.
 
 ## 2. Let the bot start your CI
 

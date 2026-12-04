@@ -14,10 +14,10 @@ on:
   # ~720 minutes a month of your 2,000 free (make it '17 */3 * * *' to save).
   schedule:
     - cron: '17 * * * *'
-  # Wake when CI finishes (a PR went green or red, a train finished) and when one
-  # of the bot's own jobs finishes.
+  # Wake when CI finishes (a PR went green or red, a train finished). The bot's own
+  # jobs wake it themselves when they finish.
   workflow_run:
-    workflows: [CI, mergebot]   # EDIT: replace CI with the `name:` of your CI workflow
+    workflows: [CI]   # EDIT: replace CI with the `name:` of your CI workflow
     types: [completed]
   # Wake when someone ticks the board.
   issues:
@@ -42,7 +42,7 @@ jobs:
   loop:
     if: >-
       github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_run' && !startsWith(github.event.workflow_run.display_title, 'mergebot loop')) ||
+      github.event_name == 'workflow_run' ||
       (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'merge-board') && github.event.sender.type != 'Bot') ||
       (github.event_name == 'workflow_dispatch' && inputs.task == 'loop')
     permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
@@ -59,7 +59,7 @@ jobs:
 
   review:
     if: github.event_name == 'workflow_dispatch' && inputs.task == 'review'
-    permissions: { contents: read, pull-requests: write, issues: read, actions: read }
+    permissions: { contents: read, pull-requests: write, issues: read, actions: write }
     uses: ktaleb/mergebot/.github/workflows/review.yml@v1
     with: { kit_ref: v1, pr: '${{ inputs.pr }}', head: '${{ inputs.head }}', mode: '${{ inputs.mode }}', base: '${{ inputs.base }}', force: '${{ inputs.force }}' }
     secrets: inherit

@@ -347,3 +347,15 @@ jobs:
           NOW=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json headRefOid -q .headRefOid)
           [ "$NOW" = "$HEAD_SHA" ] || { echo "::notice::the PR moved to $NOW during the review: no verdict"; exit 0; }
           gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/verdict.md"
+
+  # Wake the loop so it sees this result now, not at the next scheduled pass.
+  # (A workflow can't listen to its own runs with workflow_run.)
+  wake:
+    needs: [gate, review, combine]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { actions: write }
+    steps:
+      - env: { GH_TOKEN: ${{ github.token }} }
+        run: gh workflow run mergebot.yml -R "$GITHUB_REPOSITORY" --ref "$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)" -f task=loop || echo "::warning::could not wake the loop; it runs on its schedule"

@@ -258,3 +258,15 @@ jobs:
           CI=$(node "$K/scripts/cfg.mjs" "$RUNNER_TEMP/data/config.json" get ci_workflow)
           [ -z "$CI" ] || gh workflow run "$CI" -R "$GITHUB_REPOSITORY" --ref "${BRANCH#* }" || echo "::warning::could not start CI on the branch"
           say pushed "" "$FIX"
+
+  # Wake the loop so it sees this result now, not at the next scheduled pass.
+  # (A workflow can't listen to its own runs with workflow_run.)
+  wake:
+    needs: [prepare, fix, verify, finish]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { actions: write }
+    steps:
+      - env: { GH_TOKEN: ${{ github.token }} }
+        run: gh workflow run mergebot.yml -R "$GITHUB_REPOSITORY" --ref "$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)" -f task=loop || echo "::warning::could not wake the loop; it runs on its schedule"
