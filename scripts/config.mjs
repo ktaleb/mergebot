@@ -85,7 +85,7 @@ export function loadConfig(raw) {
   if (!['on_request', 'automatic'].includes(c.auto_fix)) { problems.push('auto_fix must be on_request or automatic'); c.auto_fix = 'on_request'; }
   if (!['automatic', 'on_request', 'off'].includes(c.conflict_fix)) { problems.push('conflict_fix must be automatic, on_request or off'); c.conflict_fix = 'automatic'; }
   c.require_approval = c.require_approval !== false;
-  if (raw == null) problems.push('there is no mergebot.yml on the default branch yet: run the `setup` task');
+  if (raw == null) problems.push('there is no mergebot.yml on the default branch yet: merge the "Set up mergebot" PR (no PR? run the `setup` task)');
   else if (c.required_checks.length === 0) problems.push('`required_checks` is empty: nothing proves a PR works before it merges');
   return { config: c, problems };
 }
