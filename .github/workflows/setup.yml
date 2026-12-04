@@ -1,0 +1,75 @@
+name: mergebot setup
+
+# SELF-SERVICE INSTALL AND HEALTH CHECK (scripts/setup.mjs). Safe to run any
+# time: labels, the pinned board, the state branch, a PR proposing mergebot.yml
+# when there is none, and a health check written to the board and to this
+# run's summary. Then it asks the loop to draw the board.
+
+on:
+  workflow_call:
+    inputs:
+      kit_repo: { type: string, default: ktaleb/mergebot }
+      kit_ref: { type: string, default: v1 }
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: { required: false }
+      ANTHROPIC_API_KEY: { required: false }
+
+concurrency:
+  group: mergebot-loop
+  cancel-in-progress: false
+
+jobs:
+  # One tiny call, to prove the token works. Its answer is not used.
+  token:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read }
+    outputs:
+      ok: ${{ steps.claude.outcome == 'success' }}
+    env:
+      # `secrets` cannot appear in an `if:`; whether one exists can, through env.
+      HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - uses: anthropics/claude-code-action@9171db3e57d6a3140a37ddc2ba92788584e0ead6 # v1
+        id: claude
+        if: ${{ env.HAS_CLAUDE == 'true' }}
+        continue-on-error: true
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          claude_args: |
+            --max-turns 1
+            --setting-sources user
+            --strict-mcp-config
+            --allowedTools Read
+          prompt: Reply with the single word OK.
+
+  setup:
+    needs: token
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write, pull-requests: write, issues: write, actions: write }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KIT_REPO: ${{ inputs.kit_repo }}
+      KIT_REF: ${{ inputs.kit_ref }}
+      HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+      CLAUDE_OK: ${{ needs.token.outputs.ok }}
+    steps:
+      - name: The kit, and mergebot.yml from the default branch
+        run: |
+          K="$RUNNER_TEMP/kit"
+          git clone -q --depth 1 --branch "$KIT_REF" "https://github.com/$KIT_REPO" "$K" 2>/dev/null \
+            || { git init -q "$K" && git -C "$K" fetch -q --depth 1 "https://github.com/$KIT_REPO" "$KIT_REF" && git -C "$K" checkout -q FETCH_HEAD; }
+          DEF=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          if gh api "repos/$GITHUB_REPOSITORY/contents/mergebot.yml?ref=$DEF" -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/mergebot.yml" 2>/dev/null; then
+            yq -o=json '.' "$RUNNER_TEMP/mergebot.yml" > "$RUNNER_TEMP/config.json"
+          else echo null > "$RUNNER_TEMP/config.json"; fi
+      - name: Set up, and check health
+        env:
+          CONFIG_JSON: ${{ runner.temp }}/config.json
+        run: node "$RUNNER_TEMP/kit/scripts/setup.mjs" setup
+      - name: Draw the board
+        run: gh workflow run mergebot.yml -R "$GITHUB_REPOSITORY" --ref "$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)" -f task=loop || echo "::warning::could not start the loop; it runs on its schedule"

@@ -1,0 +1,79 @@
+# mergebot — copy this file to .github/workflows/mergebot.yml in your repo, unchanged
+# except the ONE line marked "EDIT". Install guide:
+# https://github.com/ktaleb/mergebot/blob/main/docs/install.md
+#
+# This file only wires GitHub's events to the kit's workflows. Everything the bot
+# does is decided by the kit (pinned below) and your mergebot.yml at the repo root.
+
+name: mergebot
+run-name: "mergebot ${{ inputs.task || 'loop' }}${{ inputs.pr && format(' #{0}', inputs.pr) || '' }}"
+
+on:
+  # A safety net. The bot mostly wakes on the events below. Each run is about a
+  # minute of Actions time: free on public repos; on a private repo hourly is
+  # ~720 minutes a month of your 2,000 free (make it '17 */3 * * *' to save).
+  schedule:
+    - cron: '17 * * * *'
+  # Wake when CI finishes (a PR went green or red, a train finished) and when one
+  # of the bot's own jobs finishes.
+  workflow_run:
+    workflows: [CI, mergebot]   # EDIT: replace CI with the `name:` of your CI workflow
+    types: [completed]
+  # Wake when someone ticks the board.
+  issues:
+    types: [edited]
+  workflow_dispatch:
+    inputs:
+      task:
+        description: What to run (setup = install / health check)
+        type: choice
+        options: [loop, setup, review, conflicts, fix]
+        default: loop
+      pr: { description: 'PR number (review / conflicts / fix)', type: string, default: '' }
+      head: { description: 'PR head commit, full SHA (review / conflicts / fix)', type: string, default: '' }
+      mode: { description: 'review: full or delta', type: string, default: full }
+      base: { description: 'review: the last full review head (delta)', type: string, default: '' }
+      kind: { description: 'fix: review or check', type: string, default: check }
+      force: { description: 'review: review a head that already has a verdict', type: string, default: 'false' }
+
+permissions: {}
+
+jobs:
+  loop:
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_run' && !startsWith(github.event.workflow_run.display_title, 'mergebot loop')) ||
+      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'merge-board') && github.event.sender.type != 'Bot') ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'loop')
+    permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
+    uses: ktaleb/mergebot/.github/workflows/loop.yml@v1
+    with: { kit_ref: v1 }
+    secrets: inherit
+
+  setup:
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'setup'
+    permissions: { contents: write, pull-requests: write, issues: write, actions: write }
+    uses: ktaleb/mergebot/.github/workflows/setup.yml@v1
+    with: { kit_ref: v1 }
+    secrets: inherit
+
+  review:
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'review'
+    permissions: { contents: read, pull-requests: write, issues: read, actions: read }
+    uses: ktaleb/mergebot/.github/workflows/review.yml@v1
+    with: { kit_ref: v1, pr: '${{ inputs.pr }}', head: '${{ inputs.head }}', mode: '${{ inputs.mode }}', base: '${{ inputs.base }}', force: '${{ inputs.force }}' }
+    secrets: inherit
+
+  conflicts:
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'conflicts'
+    permissions: { contents: write, pull-requests: write, actions: write }
+    uses: ktaleb/mergebot/.github/workflows/resolve-conflicts.yml@v1
+    with: { kit_ref: v1, pr: '${{ inputs.pr }}', head: '${{ inputs.head }}' }
+    secrets: inherit
+
+  fix:
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'fix'
+    permissions: { contents: write, pull-requests: write, actions: write, checks: read }
+    uses: ktaleb/mergebot/.github/workflows/fix-pr.yml@v1
+    with: { kit_ref: v1, pr: '${{ inputs.pr }}', head: '${{ inputs.head }}', kind: '${{ inputs.kind }}' }
+    secrets: inherit

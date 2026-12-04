@@ -1,0 +1,50 @@
+name: mergebot loop
+
+# ONE PASS OF THE MERGE BOT (scripts/loop.mjs): the board's ticks, every open
+# PR assessed, reviews / conflict fixes / auto-fixes sent, the train advanced,
+# the board redrawn, the state saved on the `mergebot-state` branch.
+# One at a time per repo: two loops never run at once, and a burst of events
+# collapses into one waiting run. No Claude here — the loop only decides.
+
+on:
+  workflow_call:
+    inputs:
+      kit_repo: { type: string, default: ktaleb/mergebot }
+      kit_ref: { type: string, default: v1 }
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: { required: false }
+      ANTHROPIC_API_KEY: { required: false }
+
+concurrency:
+  group: mergebot-loop
+  cancel-in-progress: false
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KIT_REPO: ${{ inputs.kit_repo }}
+      KIT_REF: ${{ inputs.kit_ref }}
+      # Only whether a token exists, for the health check — never its value.
+      HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - name: The kit, and mergebot.yml from the default branch
+        run: |
+          K="$RUNNER_TEMP/kit"
+          git clone -q --depth 1 --branch "$KIT_REF" "https://github.com/$KIT_REPO" "$K" 2>/dev/null \
+            || { git init -q "$K" && git -C "$K" fetch -q --depth 1 "https://github.com/$KIT_REPO" "$KIT_REF" && git -C "$K" checkout -q FETCH_HEAD; }
+          DEF=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          if gh api "repos/$GITHUB_REPOSITORY/contents/mergebot.yml?ref=$DEF" -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/mergebot.yml" 2>/dev/null; then
+            yq -o=json '.' "$RUNNER_TEMP/mergebot.yml" > "$RUNNER_TEMP/config.json" || echo '{"__invalid":true}' > "$RUNNER_TEMP/config.json"
+          else echo null > "$RUNNER_TEMP/config.json"; fi
+      - name: Run the loop
+        env:
+          CONFIG_JSON: ${{ runner.temp }}/config.json
+        run: node "$RUNNER_TEMP/kit/scripts/loop.mjs"

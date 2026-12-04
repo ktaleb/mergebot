@@ -1,0 +1,13 @@
+# mergebot settings. Every key: https://github.com/ktaleb/mergebot/blob/main/docs/config.md
+required_checks: [test, lint]
+ci_workflow: ci.yml
+commands:
+  install: pip install -r requirements.txt ruff
+  check: [pytest -q, ruff check .]
+never:
+  - reason: changes the database
+    paths: ["migrations/**"]
+frozen_ordered:
+  dir: migrations
+  pattern: '^\d{4}_'
+require_approval: true

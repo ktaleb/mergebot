@@ -1,0 +1,9 @@
+{
+  "name": "mergebot",
+  "private": true,
+  "type": "module",
+  "description": "A merge bot that runs entirely on GitHub Actions: Claude reviews, conflict fixes, auto-fixes and merge trains, steered from one pinned issue.",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test tests/*.test.mjs" }
+}

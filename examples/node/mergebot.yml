@@ -1,0 +1,10 @@
+# mergebot settings. Every key: https://github.com/ktaleb/mergebot/blob/main/docs/config.md
+required_checks: [test]
+ci_workflow: ci.yml
+commands:
+  install: npm ci
+  check: [npm test]
+never: []
+require_approval: true
+auto_fix: on_request
+conflict_fix: automatic
