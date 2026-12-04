@@ -86,9 +86,15 @@ export function conflictReasons({ changedFromAuto, conflicted, markersLeft, conf
 }
 
 function show(rev, path) { try { return git('show', `${rev}:${path}`); } catch { return null; } }
-function nameStatus(a, b) {
-  return git('diff', '--name-status', '--no-renames', a, b).split('\n').filter(Boolean).map((l) => { const [s, p] = l.split('\t'); return { status: s[0], path: p }; });
+// -z: NUL-separated and never quoted, so a path with unusual characters is read
+// as itself (a quoted path would slip past the never-list and the test checks).
+export function parseNameStatusZ(out) {
+  const parts = String(out).split('\0');
+  const res = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) if (parts[i]) res.push({ status: parts[i][0], path: parts[i + 1] });
+  return res;
 }
+function nameStatus(a, b) { return parseNameStatusZ(git('diff', '-z', '--name-status', '--no-renames', a, b)); }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const arg = (k) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : ''; };
@@ -114,6 +120,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const onMain = config.frozen_ordered ? git('ls-tree', '-r', '--name-only', main, '--', config.frozen_ordered.dir).split('\n').filter(Boolean) : [];
     const frozen = frozenReasons(prAdded, onMain, config.frozen_ordered);
     reasons = conflictReasons({ changedFromAuto, conflicted, markersLeft, conflictedNever, workflowsChanged, frozen });
+    // A resolved test file keeps every assertion of BOTH sides, and adds no skip.
+    const tests = conflicted.filter(isTest);
+    for (const side of [head, main]) {
+      reasons.push(...weakensTests(tests.map((f) => ({ path: f, status: show(to, f) == null ? 'D' : 'M', before: show(side, f), after: show(to, f) }))));
+    }
+    reasons = [...new Set(reasons)];
   } else { console.error('usage: guard.mjs fix|conflicts …'); process.exit(2); }
   if (reasons.length) { console.log(reasons.join('\n')); process.exit(1); }
 }

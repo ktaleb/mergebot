@@ -48,32 +48,42 @@ jobs:
     permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
     uses: ktaleb/mergebot/.github/workflows/loop.yml@v1
     with: { kit_ref: v1 }
-    secrets: inherit
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
   setup:
     if: github.event_name == 'workflow_dispatch' && inputs.task == 'setup'
     permissions: { contents: write, pull-requests: write, issues: write, actions: write }
     uses: ktaleb/mergebot/.github/workflows/setup.yml@v1
     with: { kit_ref: v1 }
-    secrets: inherit
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
   review:
     if: github.event_name == 'workflow_dispatch' && inputs.task == 'review'
     permissions: { contents: read, pull-requests: write, issues: read, actions: write }
     uses: ktaleb/mergebot/.github/workflows/review.yml@v1
     with: { kit_ref: v1, pr: '${{ inputs.pr }}', head: '${{ inputs.head }}', mode: '${{ inputs.mode }}', base: '${{ inputs.base }}', force: '${{ inputs.force }}' }
-    secrets: inherit
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
   conflicts:
     if: github.event_name == 'workflow_dispatch' && inputs.task == 'conflicts'
     permissions: { contents: write, pull-requests: write, actions: write }
     uses: ktaleb/mergebot/.github/workflows/resolve-conflicts.yml@v1
     with: { kit_ref: v1, pr: '${{ inputs.pr }}', head: '${{ inputs.head }}' }
-    secrets: inherit
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
   fix:
     if: github.event_name == 'workflow_dispatch' && inputs.task == 'fix'
     permissions: { contents: write, pull-requests: write, actions: write, checks: read }
     uses: ktaleb/mergebot/.github/workflows/fix-pr.yml@v1
     with: { kit_ref: v1, pr: '${{ inputs.pr }}', head: '${{ inputs.head }}', kind: '${{ inputs.kind }}' }
-    secrets: inherit
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

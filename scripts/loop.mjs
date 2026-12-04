@@ -100,6 +100,7 @@ export async function main() {
   const extraProblems = [];
   let error = null;
   let board = null;
+  let processed = null; // the board body and ticks this run acted on
 
   try {
     board = boardIssue(state);
@@ -137,6 +138,8 @@ export async function main() {
       }
     }
 
+    processed = { body, ticks: ticksNow };
+
     // 2. ASSESS.
     const prs = openPrs();
     pruneSent(state, prs.map((p) => p.number));
@@ -151,7 +154,7 @@ export async function main() {
       const recs = p.isFork || p.isDraft ? { fixes: [] } : summarize(records(p.number), p.head);
       let a = assess(p, { config, defaultBranch: branch, mainSha, records: recs, sent: sentFor(state, p.number), budgetLeft: left(), ticks: ticks[p.number], now: Date.now() });
       const red = state.trainRed?.[p.number];
-      if (red && red.head === p.head && a.ready) a = { ...a, ready: false, needsYou: true, who: 'you', status: 'train-red', why: `failed CI when merged onto ${branch} ([run](${red.run})): push a fix, or merge ${branch} into it to see the failure on the PR` };
+      if (red && red.head === p.head && (!red.main || red.main === mainSha) && a.ready) a = { ...a, ready: false, needsYou: true, who: 'you', status: 'train-red', why: `failed CI when merged onto ${branch} ([run](${red.run})): push a fix, or merge ${branch} into it to see the failure on the PR` };
       if (state.train?.prs.some((t) => t.number === p.number)) a = { ...a, ready: false, needsYou: false, who: 'bot', status: 'train', why: 'on the train' };
       assessed.push({ ...p, a });
     }
@@ -205,7 +208,9 @@ export async function main() {
     // Paused means nothing merges: a train in flight is left as it is.
     const t = raw == null ? { view: null } : state.paused && !runNow
       ? { view: state.train ? { ...state.train, ci: 'paused' } : null }
-      : trainStep({ state, config, ready, mainSha, defaultBranch: branch, paused: false });
+      : trainStep({ state, config, ready, mainSha, defaultBranch: branch, paused: false, open: prs });
+    // A red-alone mark lasts until the PR or main moves; closed PRs drop out.
+    for (const n of Object.keys(state.trainRed ?? {})) { const p = prs.find((x) => String(x.number) === n); if (!p || p.head !== state.trainRed[n].head || (state.trainRed[n].main && state.trainRed[n].main !== mainSha)) delete state.trainRed[n]; }
     trainView = t.view ? { ...t.view } : null;
     if (t.problem) extraProblems.push(t.problem);
     if (t.landed) for (const n of t.landed) delete state.sent[n];
@@ -230,8 +235,10 @@ export async function main() {
     const again = ghJson('api', `repos/${REPO}/issues/${board}`).body ?? '';
     if (hashBody(again) !== hashBody(body)) say('the board was edited during this run; the next run redraws it');
     else if (hashBody(view.body) !== hashBody(body)) gh('issue', 'edit', String(board), '-R', REPO, '--body', view.body);
-    state.board.lastHash = hashBody(hashBody(again) !== hashBody(body) ? again : view.body);
-    state.board.lastTicks = hashBody(again) !== hashBody(body) ? (state.board.lastTicks ?? {}) : view.ticks;
+    // Edited meanwhile: remember what THIS run acted on, so the edit is still new to the next run.
+    const edited = hashBody(again) !== hashBody(body);
+    state.board.lastHash = hashBody(edited ? body : view.body);
+    state.board.lastTicks = edited ? ticksNow : view.ticks;
     state.board.heads = { ...(state.board.heads ?? {}), ...view.heads };
     state.failures = 0;
   } catch (e) {
@@ -246,7 +253,8 @@ export async function main() {
         const note = `> ❌ **The last mergebot run failed** (${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC): ${error.replace(/[\r\n<>]/g, ' ')} — [log](${runUrl()})\n\n`;
         const next = note + cur.replace(/^> ❌ \*\*The last mergebot run failed\*\*[^\n]*\n\n/, '');
         gh('issue', 'edit', String(board), '-R', REPO, '--body', next);
-        state.board.lastHash = hashBody(next);
+        // Only if this run already acted on the ticks; otherwise the next run must still see them.
+        if (processed && hashBody(cur) === hashBody(processed.body)) { state.board.lastHash = hashBody(next); state.board.lastTicks = processed.ticks; }
       } catch { /* the run's red X is the last resort */ }
     }
   }

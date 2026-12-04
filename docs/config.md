@@ -80,11 +80,10 @@ How to test the code, used by the fixers:
 - `install`: one command run first (`npm ci`, `pip install -r requirements.txt`);
 - `check`: a list of commands that must all pass (`npm test`, `npm run lint`).
 
-The **verify** job runs them on a fresh machine with no token before any fix is
-pushed. They are also **the only commands the auto-fixer may run**: Claude can
-run `npm test` and nothing else. Keep them fast and self-contained (no secrets,
-no services the runner doesn't have). A command containing a comma can't be
-allowed to the fixer; wrap it in a script.
+The **verify** job runs them on a fresh machine, with no token and no secret,
+before any fix is pushed. Claude itself runs nothing: it reads and edits, and
+this job is what proves the fix. Keep them fast and self-contained (no secrets,
+no services the runner doesn't have).
 
 ## `review`
 

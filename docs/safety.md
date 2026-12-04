@@ -14,12 +14,13 @@ what the bot is built to do anyway, so you can decide whether to trust it.
 | **Conflict fixer: resolve** | read only | Read, Grep, Glob, Edit | no |
 | **Conflict fixer: verify** | **none** | none | yes: your `commands` |
 | **Conflict fixer: finish** | write | none | no |
-| **Auto-fixer: fix** | read only, never handed to the code | Read, Grep, Glob, Edit, Write, and **only** your `commands` | yes |
+| **Auto-fixer: fix** | read only (this job holds the Claude token) | Read, Grep, Glob, Edit, Write. **No commands at all** | **no** |
 | **Auto-fixer: verify** | **none** | none | yes: your `commands` |
 | **Auto-fixer: finish** | write | none | no |
 
 The job that can push never runs the PR's code or Claude, and the jobs that
-run them can't push.
+run the PR's code hold no token and no secret. Nothing from a PR (an install
+script, a test) ever runs in a job that holds your Claude token.
 
 ## The rules no setting turns off
 
@@ -34,8 +35,9 @@ run them can't push.
   the reviewer labels it. A verdict found anywhere but the reviewer's final
   message is Tier 2 too.
 - **The rules come from your default branch.** That covers `mergebot.yml`,
-  the instruction files the reviewer reads, and the kit's own code (pinned by
-  version). A PR's own `.claude/`, `CLAUDE.md`, `AGENTS.md` or `.mcp.json` is
+  the instruction files the reviewer reads, and the kit version your
+  `.github/workflows/mergebot.yml` names. The kit gets only your two Claude
+  secrets, never your other secrets. A PR's own `.claude/`, `CLAUDE.md`, `AGENTS.md` or `.mcp.json` is
   removed before the reviewer starts, and is ignored by the fixers.
 - **Every fix is checked by a job that didn't make it.** The **finish** job
   refuses a commit that:
@@ -47,7 +49,9 @@ run them can't push.
     conflict marker, resolves a conflict in a never-list file, or brings in a
     workflow change.
 - **Every fix passes your checks on a fresh machine with no token** before it
-  is pushed.
+  is pushed, and what is pushed is exactly the tree that passed: the finish job
+  compares the two and refuses a mismatch. The conflict fixer's finish job also
+  redoes git's own merge itself rather than trusting the job that made the fix.
 - **One commit, never a force-push, never to main.** A fixer pushes to the PR's
   own branch, and only if the branch hasn't moved since.
 - **Your approval is yours.** A Tier 2 PASS waits for your tick (by default).
@@ -60,13 +64,19 @@ run them can't push.
   your tick. After three failed reviews in a row, the bot stops sending reviews
   and asks a person.
 
-## Records can't be forged by a PR
+## Records, and who could fake one
 
 The bot reads its own records (verdicts, approvals, fix results) from PR
-comments. A pull request's own workflows also post as `github-actions[bot]`, so
-a record counts only when its run is a run of
-`.github/workflows/mergebot.yml` **on your default branch**, and not one
-started by a `pull_request` event. A PR can't produce one.
+comments. A record counts only when it names a run of
+`.github/workflows/mergebot.yml` on your default branch that was not started by
+a `pull_request` event. A pull request from a **fork** can't produce one, since
+its workflows get a read-only token.
+
+Someone with **write access** could write a workflow that posts a fake record.
+That gives them nothing they don't already have: with write access they can
+press Merge themselves. The approve tick protects you from a wrong review, not
+from your own collaborators. Give write access only to people you trust with
+main.
 
 ## What it doesn't protect against
 
@@ -76,10 +86,10 @@ started by a `pull_request` event. A PR can't produce one.
   so a person looks at every Tier 2 change before it merges. Turn
   `require_approval` off only for a repo where a missed bug is cheap.
 - **Your own commands.** The verify jobs run `commands.install` and
-  `commands.check` from your settings, and the auto-fixer runs the PR's code
-  through them. The job has no GitHub token, and Claude's subprocesses get no
-  credentials, but they can reach the internet. That's also how your CI already
-  runs PR code.
+  `commands.check` on the PR's code. Those jobs hold no token and no secret, but
+  they can reach the internet, just as your CI already does with PR code.
+- **A changed kit.** `@v1` follows the kit's releases. For the strictest setup,
+  pin to a commit SHA ([upgrading](upgrading.md)).
 - **Workflow files.** GitHub won't let the bot's token change them. PRs that
   touch `.github/workflows/` are reviewed, but you merge them yourself.
 

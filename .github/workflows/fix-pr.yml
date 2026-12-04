@@ -98,7 +98,7 @@ jobs:
         with:
           name: fix-data
           path: ${{ runner.temp }}/data
-      - name: The commands Claude may run
+      - name: The kit, and the data Claude reads
         id: tools
         run: |
           K="$RUNNER_TEMP/kit"
@@ -107,16 +107,13 @@ jobs:
           C() { node "$K/scripts/cfg.mjs" "$RUNNER_TEMP/data/config.json" "$@"; }
           echo "model=$(C get fix.model)" >> "$GITHUB_OUTPUT"
           echo "turns=$(C get fix.max_turns)" >> "$GITHUB_OUTPUT"
-          TOOLS="Read,Grep,Glob,Edit,Write"
-          while IFS= read -r c; do [ -n "$c" ] && TOOLS="$TOOLS,Bash($c:*)"; done < "$RUNNER_TEMP/data/commands.txt"
-          echo "tools=$TOOLS" >> "$GITHUB_OUTPUT"
           mkdir -p "$HOME/fix-data" && cp "$RUNNER_TEMP/data/"*.{md,log,json} "$HOME/fix-data/" 2>/dev/null || true
           rm -f "$HOME/fix-data/config.json"
-      # The PR's own install runs BEFORE Claude, with no token in reach.
-      - name: Install (mergebot.yml's install command)
-        run: |
-          I=$(head -n 1 "$RUNNER_TEMP/data/commands.txt")
-          [ -z "$I" ] || bash -c "$I" || echo "::warning::install failed; Claude sees the same failure"
+          cp "$RUNNER_TEMP/data/commands.txt" "$HOME/fix-data/commands.txt"
+      # Nothing from the PR runs in this job: no install, no tests. This job holds
+      # the Claude token, and a PR's code (a postinstall script, a test) could
+      # read it or change what runs next. Claude only reads and edits; the
+      # verify job, which holds no secret and no token, runs the checks.
       - uses: anthropics/claude-code-action@9171db3e57d6a3140a37ddc2ba92788584e0ead6 # v1
         id: claude
         timeout-minutes: 35
@@ -132,8 +129,8 @@ jobs:
             --max-turns ${{ steps.tools.outputs.turns }}
             --setting-sources user
             --strict-mcp-config
-            --allowedTools ${{ steps.tools.outputs.tools }}
-            --disallowedTools WebFetch,WebSearch,Monitor,CronCreate,ScheduleWakeup,Workflow,RemoteTrigger,Read(.git/**),Read(//proc/**),Read(~/.claude/**),Read(~/.config/**),Read(~/.ssh/**),Read(~/.git-credentials),Read(//home/runner/work/_temp/**),Read(//tmp/**)
+            --allowedTools Read,Grep,Glob,Edit,Write
+            --disallowedTools Bash,NotebookEdit,Edit(.git/**),Write(.git/**),WebFetch,WebSearch,Monitor,CronCreate,ScheduleWakeup,Workflow,RemoteTrigger,Read(.git/**),Read(//proc/**),Read(~/.claude/**),Read(~/.config/**),Read(~/.ssh/**),Read(~/.git-credentials),Read(//home/runner/work/_temp/**),Read(//tmp/**)
           prompt: |
             Pull request #${{ inputs.pr }} at ${{ inputs.head }} is ${{ inputs.kind == 'review' && 'FAILED by its automated review' || 'RED on a required check' }}.
             The checkout in front of you is that commit. Fix what is wrong — the smallest change
@@ -142,9 +139,9 @@ jobs:
             ${{ inputs.kind == 'review' && 'The review''s verdict, with each open finding, is ~/fix-data/verdict.md.' || 'The failing jobs'' logs are ~/fix-data/failing.log.' }}
             The PR's title and description are ~/fix-data/pr.json.
 
-            The ONLY commands you may run are the project's own (Bash, exactly as written):
-            ${{ steps.tools.outputs.tools }}
-            Run them to check your fix before you stop.
+            You cannot run anything. After you stop, a separate job runs the project's own checks
+            (~/fix-data/commands.txt) on your change, and nothing is pushed unless they pass.
+            So read the code and the tests carefully, and make the change you are sure of.
 
             Never: change CI or GitHub settings (.github/), mergebot.yml, a lockfile, or any file
             the project lists as off-limits; delete or skip a test, remove an assertion, or
@@ -161,9 +158,13 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
           if git diff --cached --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          git diff --cached --binary > "$RUNNER_TEMP/fix.patch"
-          git commit -q --no-verify -m tmp && git archive HEAD | gzip > "$RUNNER_TEMP/tree.tgz"
-          mkdir -p "$RUNNER_TEMP/out" && mv "$RUNNER_TEMP/fix.patch" "$RUNNER_TEMP/tree.tgz" "$RUNNER_TEMP/out/"
+          mkdir -p "$RUNNER_TEMP/out"
+          git diff --cached --binary > "$RUNNER_TEMP/out/fix.patch"
+          # The PR head's files as they are checked out (not git archive, which obeys the
+          # PR's export-ignore). verify applies the patch to these and reports the tree it
+          # tested; finish pushes only if its commit has exactly that tree.
+          git worktree add -q --detach "$RUNNER_TEMP/base" "$HEAD_SHA"
+          tar -C "$RUNNER_TEMP/base" --exclude=./.git -czf "$RUNNER_TEMP/out/base.tgz" .
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ steps.pack.outputs.changed == 'true' }}
@@ -178,6 +179,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions: {}
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -187,8 +190,14 @@ jobs:
         with:
           name: fix-data
           path: ${{ runner.temp }}/data
-      - name: Unpack the fixed tree
-        run: mkdir -p "$RUNNER_TEMP/tree" && tar xzf "$RUNNER_TEMP/in/tree.tgz" -C "$RUNNER_TEMP/tree"
+      - name: Apply the fix to the PR's files, and name the tree being tested
+        id: tree
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir -p tree && tar xzf in/base.tgz -C tree && cd tree
+          git init -q && git apply --binary "$RUNNER_TEMP/in/fix.patch"
+          git add -A -f && echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+          rm -rf .git
       - name: Install and check (mergebot.yml's commands, from the default branch)
         working-directory: ${{ runner.temp }}/tree
         run: |
@@ -209,6 +218,7 @@ jobs:
       FIXED: ${{ needs.fix.result }}
       CHANGED: ${{ needs.fix.outputs.changed }}
       VERIFY: ${{ needs.verify.result }}
+      TESTED: ${{ needs.verify.outputs.tree }}
       DEF: ${{ needs.prepare.outputs.default }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -248,6 +258,7 @@ jobs:
           WHAT=$([ "$KIND" = review ] && echo "the review's findings" || echo "the failing check")
           git commit -q --no-verify -m "fix: address $WHAT (mergebot auto-fix)"
           FIX=$(git rev-parse HEAD)
+          [ -n "$TESTED" ] && [ "$(git rev-parse "$FIX^{tree}")" = "$TESTED" ] || { say refused "the commit is not the tree the checks passed on" ""; exit 0; }
           BASE=$(git merge-base "$HEAD_SHA" "origin/$DEF")
           if ! WHY=$(node "$K/scripts/guard.mjs" fix --from "$HEAD_SHA" --to "$FIX" --base "$BASE" --config "$RUNNER_TEMP/data/config.json"); then
             say refused "$(echo "$WHY" | head -n 5 | tr '\n' ';')" ""; exit 0

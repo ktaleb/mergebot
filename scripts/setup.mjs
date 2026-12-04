@@ -135,7 +135,7 @@ export function proposeConfig({ workflows: wfs, files }) {
     '#     paths: ["db/migrations/**"]',
     'never: []',
     '',
-    '# How the fixers check their work (also the only commands the auto-fixer may run).',
+    '# How the fixers check their work (run on a machine with no token or secret).',
     'commands:',
     `  install: ${y(install[0] ?? '')}`,
     `  check: [${check.map(y).join(', ')}]`,

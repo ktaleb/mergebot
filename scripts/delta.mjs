@@ -36,8 +36,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     let ancestor = true;
     try { git('merge-base', '--is-ancestor', base, head); } catch { ancestor = false; }
     const merges = ancestor ? git('rev-list', '--merges', `${base}..${head}`).split('\n').filter(Boolean).length : 0;
-    const numstat = ancestor ? git('diff', '--numstat', base, head).split('\n').filter(Boolean) : [];
-    const files = numstat.map((l) => l.split('\t')[2]);
+    const numstat = ancestor ? git('diff', '-z', '--no-renames', '--numstat', base, head).split('\0').filter(Boolean) : [];
+    // -z --no-renames: one "added<TAB>deleted<TAB>path" record per file, the path unquoted.
+    const files = numstat.map((l) => l.split('\t').slice(2).join('\t'));
     const lines = numstat.reduce((n, l) => { const [a, b] = l.split('\t'); return n + (a === '-' ? 1e6 : Number(a) + Number(b)); }, 0);
     d = decide({ ancestor, merges, lines, files, config });
     if (d.mode === 'delta') {

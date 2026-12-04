@@ -48,13 +48,13 @@ const dispatchCi = (ciWorkflow, ref) => gh('workflow', 'run', ciWorkflow, '-R', 
  * for the board ({ branch, prs, ci, runUrl } or null), and any PRs that went
  * red alone (`redAlone`) or clashed while building (`clashes`).
  */
-export function step({ state, config, ready, mainSha, defaultBranch, paused, now = Date.now() }) {
+export function step({ state, config, ready, mainSha, defaultBranch, paused, open, now = Date.now() }) {
   const t = state.train;
   if (t) {
     if (mainSha !== t.base) {
       log(`train ${t.sha.slice(0, 12)}: ${defaultBranch} moved (${t.base.slice(0, 12)} → ${mainSha.slice(0, 12)}); rebuilding`);
       state.train = null;
-      return step({ state, config, ready, mainSha, defaultBranch, paused, now });
+      return step({ state, config, ready, mainSha, defaultBranch, paused, open, now });
     }
     const run = ciRunFor(config.ci_workflow, t.sha);
     if (!run) {
@@ -67,6 +67,13 @@ export function step({ state, config, ready, mainSha, defaultBranch, paused, now
     const runUrl = run.html_url;
     if (run.status !== 'completed') return { view: { ...t, ci: run.status.replace('_', ' '), runUrl } };
     if (run.conclusion === 'success') {
+      // A PR closed, held or pushed to after it boarded must not land with the train.
+      const gone = open ? t.prs.filter((b) => { const p = open.find((x) => x.number === b.number); return !p || p.head !== b.head || p.isDraft || p.labels.some((l) => l === 'hold' || l === 'needs-decision'); }) : [];
+      if (gone.length) {
+        log(`train ${t.sha.slice(0, 12)}: ${gone.map((p) => `#${p.number}`).join(', ')} closed, held or changed while on it; rebuilding without it`);
+        state.train = null;
+        return { view: null };
+      }
       try {
         ghIn(JSON.stringify({ sha: t.sha, force: false }), 'api', '-X', 'PATCH', `repos/${REPO}/git/refs/heads/${defaultBranch}`, '--input', '-');
       } catch (e) {
@@ -85,13 +92,13 @@ export function step({ state, config, ready, mainSha, defaultBranch, paused, now
     state.train = null;
     if (nums.length === 1) {
       state.trainRed ??= {};
-      state.trainRed[nums[0]] = { head: t.prs[0].head, run: runUrl };
+      state.trainRed[nums[0]] = { head: t.prs[0].head, main: t.base, run: runUrl };
       log(`#${nums[0]} is red on top of ${defaultBranch} alone; left open`);
       return { view: null };
     }
     state.queue = [...split(nums), ...(state.queue ?? [])];
     log(`train red with ${nums.length} PRs; trying ${state.queue[0].map((n) => `#${n}`).join(', ')} next`);
-    return step({ state, config, ready, mainSha, defaultBranch, paused, now });
+    return step({ state, config, ready, mainSha, defaultBranch, paused, open, now });
   }
 
   if (paused || !config.ci_workflow) return { view: null };
