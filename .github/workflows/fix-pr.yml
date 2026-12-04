@@ -268,5 +268,6 @@ jobs:
     timeout-minutes: 5
     permissions: { actions: write }
     steps:
-      - env: { GH_TOKEN: ${{ github.token }} }
+      - env:
+          GH_TOKEN: ${{ github.token }}
         run: gh workflow run mergebot.yml -R "$GITHUB_REPOSITORY" --ref "$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)" -f task=loop || echo "::warning::could not wake the loop; it runs on its schedule"
