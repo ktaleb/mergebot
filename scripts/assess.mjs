@@ -16,7 +16,10 @@ export const DELTA_COST = 0.25;
  * @param {string[]} required
  */
 export function checkState(checks, required) {
-  if (required.length === 0) return { state: 'green', failing: [], missing: [] };
+  // No required checks named: every check the PR has must pass (and one still
+  // running, or waiting for approval, is not a pass). None at all is green; the
+  // health check warns that nothing proves the PR works.
+  if (required.length === 0) required = [...new Set(checks.map((c) => c.name))];
   const byName = new Map();
   for (const c of checks) {
     const prev = byName.get(c.name);
@@ -25,7 +28,7 @@ export function checkState(checks, required) {
     if (!prev || rank(c.state) > rank(prev.state)) byName.set(c.name, c);
   }
   const missing = required.filter((n) => !byName.has(n));
-  const failing = required.filter((n) => byName.has(n) && /^(FAILURE|CANCELLED|TIMED_OUT|ACTION_REQUIRED|STARTUP_FAILURE|ERROR)$/.test(byName.get(n).state));
+  const failing = required.filter((n) => byName.has(n) && /^(FAILURE|CANCELLED|TIMED_OUT|STARTUP_FAILURE|ERROR)$/.test(byName.get(n).state));
   const pending = required.filter((n) => byName.has(n) && !/^(SUCCESS|SKIPPED|NEUTRAL)$/.test(byName.get(n).state) && !failing.includes(n));
   const state = failing.length ? 'red' : missing.length || pending.length ? 'pending' : 'green';
   return { state, failing, missing };

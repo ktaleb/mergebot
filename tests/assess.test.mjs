@@ -131,3 +131,11 @@ test('too large even in pieces goes to a person', () => {
   const big = pr({ files: Array.from({ length: 300 }, (_, i) => `src/f${i}.js`) });
   assert.equal(assess(big, ctx()).needsYou, true);
 });
+
+test('checkState: with no required checks, every check present must pass', async () => {
+  const { checkState } = await import('../scripts/assess.mjs');
+  assert.equal(checkState([], []).state, 'green');
+  assert.equal(checkState([{ name: 'a', state: 'SUCCESS' }, { name: 'b', state: 'IN_PROGRESS' }], []).state, 'pending');
+  assert.equal(checkState([{ name: 'a', state: 'FAILURE' }], []).state, 'red');
+  assert.equal(checkState([{ name: 'a', state: 'ACTION_REQUIRED' }], []).state, 'pending');
+});

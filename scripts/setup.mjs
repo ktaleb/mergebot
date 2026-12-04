@@ -200,7 +200,7 @@ export async function main(cmd) {
     }
   }
   const lines = healthLines({ ...gatherFacts({ config, hasConfig: raw != null }), prRefused });
-  state.health = { at: new Date().toISOString(), lines };
+  state.health = { key: `${process.env.HAS_CLAUDE === 'true'}/${raw != null}`, at: new Date().toISOString(), lines };
   const stamp = new Date().toISOString().slice(0, 19);
   writeState(state, `${log.trimEnd()}\n${stamp}Z ${cmd}: ${[...notes, lines.length ? `${lines.length} health problem(s)` : 'healthy'].join('; ')}`, sha, `mergebot: ${cmd}`);
   if (process.env.GITHUB_STEP_SUMMARY) {

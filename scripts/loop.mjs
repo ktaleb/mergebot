@@ -162,8 +162,15 @@ export async function main() {
       if (p.a.status === 'reviewing' && !p.a.action) inFlight.review++;
       if (p.a.status === 'fixing' && !p.a.action) inFlight[/conflicts with main/.test(p.a.why) ? 'conflicts' : 'fix']++;
     }
+    // Nothing goes to Claude, and nothing merges, until setup is finished: a
+    // settings file on the default branch and a Claude token. The health lines
+    // under Needs you say which is missing.
+    const hasClaude = process.env.HAS_CLAUDE === 'true';
+    const blocked = raw == null ? 'waiting: merge the "Set up mergebot" PR first'
+      : !hasClaude ? 'waiting: no Claude token yet (see the top of the board)' : null;
+    if (blocked) for (const p of assessed) if (p.a.action) p.a = { ...p.a, action: undefined, why: blocked };
     const order = [...assessed].sort((x, y) => Number(y.labels.includes('urgent')) - Number(x.labels.includes('urgent')) || x.number - y.number);
-    if (!state.paused) {
+    if (!state.paused && !blocked) {
       for (const p of order) {
         const act = p.a.action;
         if (!act) continue;
@@ -196,7 +203,7 @@ export async function main() {
     let trainView = null;
     if (!config.ci_workflow && ready.length) extraProblems.push('`ci_workflow` is not set in mergebot.yml, so no train can run.');
     // Paused means nothing merges: a train in flight is left as it is.
-    const t = state.paused && !runNow
+    const t = raw == null ? { view: null } : state.paused && !runNow
       ? { view: state.train ? { ...state.train, ci: 'paused' } : null }
       : trainStep({ state, config, ready, mainSha, defaultBranch: branch, paused: false });
     trainView = t.view ? { ...t.view } : null;
@@ -204,8 +211,11 @@ export async function main() {
     if (t.landed) for (const n of t.landed) delete state.sent[n];
 
     // THE HEALTH CHECK, once a day (setup runs it at once).
-    if (!state.health?.at || Date.now() - Date.parse(state.health.at) > 24 * 3600 * 1000) {
-      try { state.health = { at: new Date().toISOString(), lines: healthLines(gatherFacts({ config, hasConfig: raw != null })) }; say(`health: ${state.health.lines.length} problem(s)`); } catch (e) { say(`health check failed: ${String(e.message).slice(0, 200)}`); }
+    // Also at once when the token or the settings file appeared or went away,
+    // so a fixed problem leaves the board on the next pass.
+    const healthKey = `${hasClaude}/${raw != null}`;
+    if (!state.health?.at || state.health.key !== healthKey || Date.now() - Date.parse(state.health.at) > 24 * 3600 * 1000) {
+      try { state.health = { key: healthKey, at: new Date().toISOString(), lines: healthLines(gatherFacts({ config, hasConfig: raw != null })) }; say(`health: ${state.health.lines.length} problem(s)`); } catch (e) { say(`health check failed: ${String(e.message).slice(0, 200)}`); }
     }
 
     // 5. THE BOARD.
