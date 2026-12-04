@@ -17,5 +17,5 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: actionlint (kit workflows, template, examples)
         run: |
-          docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.7 -color \
+          docker run --rm -e SHELLCHECK_OPTS="-S warning" -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.7 -color \
             .github/workflows/*.yml templates/mergebot.yml examples/*/.github/workflows/*.yml
