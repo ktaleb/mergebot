@@ -16,6 +16,35 @@ edit. A tick from anyone else is undone, and the board says so.
   already running is left as it is. Untick to resume.
 - **Run a train now.** Boards the ready PRs at once. This also works while the
   bot is paused, for a single train.
+- **Auto-approve for 8 hours** / **until switched off**. See below.
+
+Every tick also has a [comment command](commands.md): `/mergebot approve`,
+`/mergebot fix`, `/mergebot pause` and so on, typed on the PR itself.
+
+## Auto-approve
+
+For when you're away. While it's on, the bot ticks **approve** for you on
+every PR that is waiting for exactly that tick:
+
+- its checks are green;
+- the automated review PASSED **at its current commit**, with nothing open;
+- it doesn't conflict with main and isn't held.
+
+It **never** approves:
+
+- a PR that touches the never-list (the built-ins and your own `never:`);
+- a PR the auto-fixer or the conflict fixer pushed to, because no person has
+  looked at that code.
+
+Those stay under Needs you, and each line says why auto-approve skipped it.
+
+Only an approver can switch it on (anyone with write access, unless
+`approvers:` names people). Anyone with write access can switch it off by
+unticking it. The 8-hour switch turns itself off. Each approval it makes is a
+comment on the PR naming who turned the switch on. The board lists them under
+**Approved while you were away** until you tick *clear this list*.
+
+To remove the switch entirely, set `auto_approve: false` in `mergebot.yml`.
 
 ## Needs you
 
@@ -60,6 +89,20 @@ Collapsed. Drafts are never touched, because a draft means unfinished.
 ## Last departures
 
 The last ten trains that landed, with their PRs and the commit main moved to.
+
+## Every open PR, step by step
+
+A collapsed table with one row per open PR: **Checks · Review · Your OK ·
+Train**, who has it now (🤖 bot, 👉 you, ✍️ author) and what happens next.
+✅ done · ❌ failed · ⏳ running · 👉 waits for you · ⏸ waiting · — not needed.
+
+The same page appears in each loop run's summary (Actions, then the run).
+
+## Being told
+
+Put your login in `notify:` in `mergebot.yml` and the bot @-mentions you in a
+comment on the board whenever something **new** lands under Needs you. GitHub
+turns that into a mail, a web notification and a push on the phone app.
 
 ## The footer
 

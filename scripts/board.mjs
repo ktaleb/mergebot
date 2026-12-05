@@ -56,7 +56,20 @@ export function render(v) {
   L.push('');
   L.push(tick(!!v.paused, '**Pause the bot** (nothing is reviewed, fixed or merged while ticked)', 'ctl:pause'));
   L.push(tick(false, '**Run a train now**', 'ctl:run-now'));
+  if (v.auto?.offered) {
+    if (v.auto.on) {
+      L.push(tick(true, `**Auto-approve is ON** ${v.auto.until ? `until ${v.auto.until.replace('T', ' ').slice(0, 16)} UTC` : 'until switched off'}, switched on by @${v.auto.by} — untick to switch it off`, 'ctl:auto-on'));
+    } else {
+      L.push(tick(false, '**Auto-approve for 8 hours** (approves what passed review for you; never the never-list or a fixer\'s commit)', 'ctl:auto-8h'));
+      L.push(tick(false, '**Auto-approve until switched off**', 'ctl:auto-forever'));
+    }
+  }
   L.push('');
+  if (v.auto?.approved?.length) {
+    L.push(`### Approved while you were away (${v.auto.approved.length})`);
+    for (const x of v.auto.approved.slice(0, 20)) L.push(`- ${x.at.replace('T', ' ').slice(0, 16)} UTC — [#${x.number}](${x.url}) ${plain(x.title)} at \`${x.head.slice(0, 12)}\``);
+    L.push(tick(false, 'clear this list', 'ctl:auto-seen'), '');
+  }
 
   const problems = [...(v.error ? [`❌ The last run failed: ${plain(v.error)}`] : []), ...(v.problems ?? []).map((p) => `⚠️ ${p}`)];
   const needs = v.prs.filter((p) => p.a.needsYou);
@@ -104,11 +117,43 @@ export function render(v) {
     L.push(`- ${d.at.replace('T', ' ').slice(0, 16)} UTC — ${d.prs.map((n) => `#${n}`).join(', ')} → \`${d.sha.slice(0, 12)}\``);
   }
   L.push('');
+  const rows = v.prs.filter((p) => p.a.status !== 'ignored' && p.steps);
+  if (rows.length) {
+    L.push(`<details><summary>Every open PR, step by step (${rows.length})</summary>`, '');
+    L.push('| PR | Checks | Review | Your OK | Train | Who has it | Now |', '|---|:-:|:-:|:-:|:-:|---|---|');
+    for (const p of rows) {
+      const st = p.steps;
+      L.push(`| [#${p.number}](${p.url}) ${plain(p.title).replace(/\|/g, '\\|').slice(0, 50)} | ${st.checks} | ${st.review} | ${st.ok} | ${st.train} | ${WHO[p.a.who] ?? p.a.who} | ${String(p.a.why).replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`);
+    }
+    L.push('', '✅ done · ❌ failed · ⏳ running · 👉 waits for you · ⏸ waiting · — not needed · · not yet', '', '</details>', '');
+  }
   const s = v.budgets;
   L.push(`<sub>Today (UTC): ${s.spent.reviews}/${s.limits.reviews} reviews · ${s.spent.conflict_fixes}/${s.limits.conflict_fixes} conflict fixes · ${s.spent.auto_fixes}/${s.limits.auto_fixes} auto-fixes. `
-    + 'Tick a box and the bot acts within a minute or two. Only people with write access to this repo can steer it; other ticks are undone. '
+    + 'Tick a box and the bot acts within a minute or two. Only people with write access to this repo can steer it; other ticks are undone. Or comment `/mergebot help` on a PR. '
     + '[How this board works](https://github.com/ktaleb/mergebot/blob/main/docs/board.md)</sub>');
   return { body: L.join('\n'), ticks, heads };
+}
+
+const WHO = { bot: '🤖 bot', you: '👉 you', author: '✍️ author', nobody: '—' };
+
+/**
+ * The step columns of the per-PR table. Pure.
+ * @param {object} p   the PR with `a` (assess) and `files`
+ * @param {{state: string}} cs checkState() on its head
+ * @param {object} rec summarize() at its head
+ * @param {{ onTrain: boolean, approvalNeeded: boolean }} f
+ */
+export function stepsFor(p, cs, rec, f) {
+  const s = p.a.status;
+  const checks = { green: '✅', red: '❌', pending: '⏳' }[cs.state] ?? '·';
+  const v = rec?.verdict;
+  const review = p.a.tier === 0 && s === 'ready' ? '—'
+    : v?.kind === 'verdict' ? (v.data.verdict === 'PASS' && v.data.open === 0 ? '✅' : '❌')
+    : v?.kind === 'no-verdict' ? '❌'
+    : s === 'reviewing' ? '⏳' : s === 'review' ? '👉' : '·';
+  const ok = rec?.approval ? '✅' : s === 'approve' ? '👉' : !f.approvalNeeded || s === 'ready' ? '—' : '·';
+  const train = f.onTrain ? '⏳' : s === 'ready' ? '⏸' : s === 'train-red' ? '❌' : '·';
+  return { checks: s === 'waiting' || s === 'draft' ? '·' : checks, review, ok, train };
 }
 
 /** The ticks a PR under Needs you offers: only what can be done now. */

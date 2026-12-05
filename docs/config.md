@@ -23,6 +23,11 @@ review:
   model: claude-sonnet-5-5
   instructions: [CLAUDE.md, AGENTS.md, CONTRIBUTING.md]
 require_approval: true
+approvers: []          # empty: anyone with write access
+auto_approve: true     # offer the auto-approve switch on the board
+notify: []             # logins to @-mention when something new needs you
+stacked: true          # a PR that needs another PR first waits for it
+rerun_lost_runners: true
 budgets: { reviews: 20, conflict_fixes: 5, auto_fixes: 4 }
 auto_fix: on_request
 conflict_fix: automatic
@@ -113,6 +118,45 @@ board asks you to review it.
 When true, a PR whose review PASSED at **Tier 2** (anything beyond tests and
 docs) waits for your **approve** tick. Set it to `false` to let Tier 2 PASSes
 merge by themselves. The never-list still always waits for you.
+
+## `approvers` (list of logins, default `[]`)
+
+Who may **approve** (the tick, or `/mergebot approve`) and switch
+**auto-approve** on. Empty means anyone with write access to the repo. Named
+people still need write access.
+
+```yaml
+approvers: [alice, bob]
+```
+
+Everything else (pause, urgent, hold, fix it, review again) stays open to
+anyone with write access.
+
+## `auto_approve` (default `true`)
+
+Whether the board offers the **auto-approve** switch at all. Set `false` and
+every approval is a person's tick. See [the board](board.md#auto-approve).
+
+## `notify` (list of logins, default `[]`)
+
+People to @-mention on the board when something **new** lands under Needs you.
+GitHub then notifies them by mail, on the web and as a push on the phone app.
+One comment per pass, naming only what was not there on the last pass.
+
+```yaml
+notify: [alice]
+```
+
+## `stacked` (default `true`)
+
+Whether a PR that needs another PR first waits for it. See
+[stacked PRs](stacked-prs.md).
+
+## `rerun_lost_runners` (default `true`)
+
+A required check that failed with **no failing step** (GitHub lost the runner,
+or the job was cancelled before anything failed) is re-run once per commit
+instead of being called red. A second loss is red as usual.
 
 ## `budgets`
 

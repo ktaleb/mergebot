@@ -19,3 +19,11 @@ jobs:
         run: |
           docker run --rm -e SHELLCHECK_OPTS="-S warning" -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.7 -color \
             .github/workflows/*.yml templates/mergebot.yml examples/*/.github/workflows/*.yml
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: shellcheck
+        run: shellcheck -S warning install.sh tests/install-smoke.sh
+      - name: install.sh against a throwaway repo (fake gh)
+        run: bash tests/install-smoke.sh

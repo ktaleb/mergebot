@@ -3,6 +3,19 @@
 About ten minutes. You need admin rights on the repo and a CI workflow that
 runs your checks on pull requests. If you have no CI yet, step 0 gives you one.
 
+> **The quick way.** [`install.sh`](../install.sh) does steps 1–3 from your own
+> terminal (git and a logged-in [GitHub CLI](https://cli.github.com)):
+>
+> ```bash
+> curl -fsSLo install.sh https://raw.githubusercontent.com/ktaleb/mergebot/v1/install.sh
+> bash install.sh
+> ```
+>
+> It finds your CI, adds `workflow_dispatch` to it if needed, opens a PR named
+> "Install mergebot", and offers to store your Claude token. You paste the
+> token into `gh`'s own prompt; the script never sees it. Then merge the PR and
+> continue at step 4. The steps below are what it does, for doing it by hand.
+
 ## 0. Have a CI workflow
 
 The bot merges only what your CI has proven, so it needs at least one check.

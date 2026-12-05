@@ -3,6 +3,7 @@
 // is tested without GitHub.
 
 import { neverHit, tierFloor, touchesWorkflows } from './config.mjs';
+import { waitWords } from './deps.mjs';
 
 export const LOST_AFTER_MS = 90 * 60 * 1000; // a sent task with no answer this long was lost
 export const MAX_CONFLICT_TRIES_PER_HEAD = 3;
@@ -54,11 +55,18 @@ export function assess(pr, ctx) {
   const out = (status, who, why, extra = {}) => ({ status, who, why, needsYou: who === 'you', ready: false, tier: floor, ...extra });
   const labels = new Set(pr.labels ?? []);
 
-  if (pr.baseRef !== ctx.defaultBranch) return out('ignored', 'nobody', `targets \`${pr.baseRef}\`, not \`${ctx.defaultBranch}\``);
+  const deps = c.stacked ? ctx.deps : null;
+  const stacked = deps && (deps.waitingOn?.length || deps.problem || deps.retarget);
+  if (pr.baseRef !== ctx.defaultBranch && !stacked) return out('ignored', 'nobody', `targets \`${pr.baseRef}\`, not \`${ctx.defaultBranch}\``);
   if (pr.isFork) return out('ignored', 'you', 'comes from a fork: the bot never acts on a fork — review and merge it yourself');
   if (pr.draft) return out('draft', 'author', 'a draft');
   if (labels.has('needs-decision')) return out('decision', 'you', 'labelled `needs-decision`');
   if (labels.has('hold')) return out('held', 'nobody', 'on hold');
+
+  // STACKED: it needs another PR first.
+  if (deps?.problem) return out('waiting', 'you', deps.problem);
+  if (deps?.waitingOn?.length) return out('waiting', 'bot', waitWords(deps));
+  if (deps?.retarget) return out('waiting', 'bot', `the PR it was built on landed: moving it to \`${ctx.defaultBranch}\``, { action: { type: 'retarget' } });
 
   // CONFLICTS WITH MAIN: the conflict fixer's, or a person's.
   if (pr.mergeable === 'CONFLICTING') {
@@ -117,7 +125,7 @@ export function assess(pr, ctx) {
   if ((c.require_approval && tier >= 2) || never) {
     if (!rec.approval) return { ...out('approve', 'you', `passed review${never ? ` — ${never.reason} (\`${never.file}\`)` : ''}: tick **approve** to let it merge`), tier };
   }
-  return { ...out('ready', 'bot', rec.approval ? `approved by @${rec.approval.data.by}` : 'passed review'), ready: true, tier };
+  return { ...out('ready', 'bot', rec.approval ? (rec.approval.data.auto ? `auto-approved (switch on by @${rec.approval.data.by})` : `approved by @${rec.approval.data.by}`) : 'passed review'), ready: true, tier };
 }
 
 function fixFlow(pr, ctx, out, kind, what) {
@@ -141,3 +149,25 @@ function fixFlow(pr, ctx, out, kind, what) {
   if (ctx.budgetLeft.auto_fixes < 1) return out('red', 'you', `${what}; today's auto-fix budget is spent`);
   return out('fixing', 'bot', `${what}: sending it to the auto-fixer`, { action: { type: 'fix', kind } });
 }
+
+/**
+ * AUTO-APPROVE: may the switch approve this PR on a person's behalf? Pure.
+ * Only a PR waiting for exactly that tick (green, an automated PASS at its
+ * current head with nothing open, not conflicting, not held), and NEVER one
+ * that touches the never-list or whose head the auto-fixer or the conflict
+ * fixer wrote — code no person has looked at.
+ * @returns {{ ok: boolean, why?: string }}
+ */
+export function autoApprovable(pr, a, rec, config) {
+  if (a.status !== 'approve') return { ok: false, why: 'not waiting for an approval' };
+  const never = neverHit(pr.files, config);
+  if (never) return { ok: false, why: `${never.reason} (\`${never.file}\`) — needs your own tick` };
+  // Any commit a fixer wrote on this PR, even under a later clean merge.
+  if (rec.fixes.some((f) => f.data.result === 'pushed')) return { ok: false, why: 'fixed automatically — needs your own tick' };
+  const v = rec.verdict;
+  if (!v || v.kind !== 'verdict' || v.data.verdict !== 'PASS' || v.data.open !== 0 || v.data.head !== pr.head) return { ok: false, why: 'no clean review at this head' };
+  return { ok: true };
+}
+
+/** Is the auto-approve switch on at `now`? Pure. */
+export const autoApproveOn = (s, now = Date.now()) => !!s && (s.until === null || Date.parse(s.until) > now);

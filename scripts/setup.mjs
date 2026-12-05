@@ -62,6 +62,8 @@ export function healthLines(f) {
       if (unknown.length) out.push(`\`required_checks\` names ${unknown.map((n) => `\`${n}\``).join(', ')}, which \`${ci.file}\` does not seem to produce. Check names are the jobs' names.`);
     }
   } else if (f.hasConfig) out.push('`ci_workflow` is not set in mergebot.yml: no train can run without it.');
+  if (f.caller && f.callerCommands === false) out.push(`\`${CALLER_PATH}\` has no \`issue_comment\` trigger, so \`/mergebot\` commands wait for the next scheduled pass. Copy the \`issue_comment\` lines from the kit's template (CHANGELOG, 1.1).`);
+  for (const x of f.approversWithoutWrite ?? []) out.push(`\`approvers\` names @${x}, who has no write access here, so cannot approve.`);
   if (f.requiresReviews) out.push(`The default branch requires pull-request reviews, so the bot cannot move it after a green train. Use "require status checks" instead (docs/install.md, step 5).`);
   if (f.prRefused) out.push('GitHub Actions may not open pull requests here. Settings → Actions → General → Workflow permissions: tick "Allow GitHub Actions to create and approve pull requests", then run setup again.');
   return out;
@@ -75,6 +77,10 @@ export function gatherFacts({ config, hasConfig }) {
   const caller = callerText ? yqJson(callerText) : null;
   const callerOn = caller ? caller.on ?? caller.true ?? {} : {};
   const callerWatches = caller ? [].concat(callerOn?.workflow_run?.workflows ?? []) : null;
+  const callerCommands = caller ? !!callerOn && typeof callerOn === 'object' && 'issue_comment' in callerOn : null;
+  const approversWithoutWrite = (config.approvers ?? []).filter((x) => {
+    try { return !['admin', 'maintain', 'write'].includes(ghJson('api', `repos/${REPO}/collaborators/${x}/permission`).permission); } catch { return true; }
+  });
   let requiresReviews = false;
   try {
     const rules = ghJson('api', `repos/${REPO}/rules/branches/${branch}`) ?? [];
@@ -92,12 +98,12 @@ export function gatherFacts({ config, hasConfig }) {
   return {
     hasClaude: process.env.HAS_CLAUDE === 'true',
     claudeOk: process.env.CLAUDE_OK === 'true' ? true : process.env.CLAUDE_OK === 'false' ? false : null,
-    caller: !!callerText, callerWatches, config, hasConfig, workflows: wfs, requiresReviews, seenChecks,
+    caller: !!callerText, callerWatches, callerCommands, approversWithoutWrite, config, hasConfig, workflows: wfs, requiresReviews, seenChecks,
   };
 }
 
 /** A first mergebot.yml, from what the repo has. Pure over its inputs. */
-export function proposeConfig({ workflows: wfs, files }) {
+export function proposeConfig({ workflows: wfs, files, actor }) {
   const ci = wfs.find((w) => w.events.includes('pull_request')) ?? wfs[0] ?? null;
   const install = [];
   const check = [];
@@ -142,6 +148,12 @@ export function proposeConfig({ workflows: wfs, files }) {
     '',
     '# A person ticks "approve" on the board before a reviewed PR merges.',
     'require_approval: true',
+    '',
+    '# Who may approve and switch auto-approve on. Empty: anyone with write access.',
+    'approvers: []',
+    '',
+    '# Who gets an @-mention on the board when something new needs a person.',
+    `notify: [${/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(actor ?? '') ? y(actor) : ''}]`,
     '',
     '# Per UTC day. Your own Claude plan or API key pays for these.',
     'budgets: { reviews: 20, conflict_fixes: 5, auto_fixes: 4 }',
@@ -193,7 +205,7 @@ export async function main(cmd) {
       const branch = defaultBranch();
       const tree = ghJson('api', `repos/${REPO}/git/trees/${branch}`).tree.map((t) => t.path);
       const files = Object.assign([...tree], { packageJson: tree.includes('package.json') ? fileAt('package.json', branch) : null });
-      const text = proposeConfig({ workflows: workflows(), files });
+      const text = proposeConfig({ workflows: workflows(), files, actor: process.env.GITHUB_ACTOR });
       const r = proposePr(text);
       if (r.url) notes.push(`proposed mergebot.yml in ${r.url}`);
       else { prRefused = true; notes.push('could not open the setup PR (Actions may not create PRs here)'); console.log(`\n--- mergebot.yml to add by hand ---\n${text}`); }

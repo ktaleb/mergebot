@@ -80,6 +80,31 @@ latest main. Merge main into it to see the failure on the PR, then fix it.
 **today's … budget is spent.** It resets at 00:00 UTC. Raise it in
 `budgets` if you mean to.
 
+**depends on #N, which was closed without landing / part of a dependency
+loop / targets a branch with no open PR.** See [stacked PRs](stacked-prs.md).
+Remove the `Depends on` line, change the PR's base, or close it.
+
+**auto-approve skipped it: … needs your own tick.** The PR touches the
+never-list, or a fixer pushed to it. Read it and tick **approve** yourself.
+
+**@someone ticked approve, but only the approvers in mergebot.yml may
+approve.** `approvers:` names people and that person isn't one of them. Add
+them, or approve it yourself.
+
+## Commands answered with 👎
+
+The reply says why. The usual reasons:
+
+- **only people with write access …**: the commenter has read access only.
+- **nothing to approve yet**: the PR hasn't passed its review at this commit.
+  Wait for the verdict.
+- **the PR moved since the board showed …**: there's a new commit, which needs
+  its own review first.
+- **not a mergebot command**: a typo. `/mergebot help` lists them.
+
+No reply at all? Check that your `.github/workflows/mergebot.yml` has the
+`issue_comment:` trigger (added in kit 1.1; see [upgrading](upgrading.md)).
+
 ## Refusals the fixers write on a PR
 
 **a lockfile conflicts.** Merge main in yourself and reinstall

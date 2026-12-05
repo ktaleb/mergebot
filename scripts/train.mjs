@@ -68,7 +68,7 @@ export function step({ state, config, ready, mainSha, defaultBranch, paused, ope
     if (run.status !== 'completed') return { view: { ...t, ci: run.status.replace('_', ' '), runUrl } };
     if (run.conclusion === 'success') {
       // A PR closed, held or pushed to after it boarded must not land with the train.
-      const gone = open ? t.prs.filter((b) => { const p = open.find((x) => x.number === b.number); return !p || p.head !== b.head || p.isDraft || p.labels.some((l) => l === 'hold' || l === 'needs-decision'); }) : [];
+      const gone = open ? t.prs.filter((b) => { const p = open.find((x) => x.number === b.number); return !p || p.head !== b.head || p.draft || p.labels.some((l) => l === 'hold' || l === 'needs-decision'); }) : [];
       if (gone.length) {
         log(`train ${t.sha.slice(0, 12)}: ${gone.map((p) => `#${p.number}`).join(', ')} closed, held or changed while on it; rebuilding without it`);
         state.train = null;

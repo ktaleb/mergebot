@@ -57,6 +57,14 @@ script, a test) ever runs in a job that holds your Claude token.
 - **Your approval is yours.** A Tier 2 PASS waits for your tick (by default).
   The tick counts only from someone with write access, and only for the commit
   the board showed. A new push needs a new review and a new tick.
+- **Auto-approve is yours too, and narrow.** Only an approver can switch it
+  on, and it turns itself off after 8 hours unless you chose "until switched
+  off". It never approves a never-list change or code a fixer wrote, and every
+  approval it makes is a comment naming who switched it on. It approves only
+  what your own tick could have approved.
+- **Commands follow the ticks' rules.** A `/mergebot …` comment counts only
+  from someone with write access (approve: an approver), and is read only from
+  the comment's first line. Anyone else gets 👎 and changes nothing.
 - **Main moves only to a tested commit.** The train fast-forwards your default
   branch to the exact commit CI passed on, never anything else.
 - **Never a fork, never a draft.**

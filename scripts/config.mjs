@@ -34,6 +34,11 @@ export const DEFAULTS = Object.freeze({
   },
   fix: { model: 'claude-sonnet-5-5', max_turns: 60 },
   require_approval: true,
+  approvers: [],
+  auto_approve: true,
+  notify: [],
+  stacked: true,
+  rerun_lost_runners: true,
   budgets: { reviews: 20, conflict_fixes: 5, auto_fixes: 4 },
   auto_fix: 'on_request',
   conflict_fix: 'automatic',
@@ -85,6 +90,16 @@ export function loadConfig(raw) {
   if (!['on_request', 'automatic'].includes(c.auto_fix)) { problems.push('auto_fix must be on_request or automatic'); c.auto_fix = 'on_request'; }
   if (!['automatic', 'on_request', 'off'].includes(c.conflict_fix)) { problems.push('conflict_fix must be automatic, on_request or off'); c.conflict_fix = 'automatic'; }
   c.require_approval = c.require_approval !== false;
+  c.auto_approve = c.auto_approve !== false;
+  c.stacked = c.stacked !== false;
+  c.rerun_lost_runners = c.rerun_lost_runners !== false;
+  const logins = (k) => strs(c[k]).map((x) => x.replace(/^@/, '')).filter((x) => {
+    if (/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(x)) return true;
+    problems.push(`${k}: \`${x}\` is not a GitHub login (ignored)`);
+    return false;
+  });
+  c.approvers = logins('approvers');
+  c.notify = logins('notify');
   if (raw == null) problems.push('there is no mergebot.yml on the default branch yet: merge the "Set up mergebot" PR (no PR? run the `setup` task)');
   else if (c.required_checks.length === 0) problems.push('`required_checks` is empty: nothing proves a PR works before it merges');
   return { config: c, problems };

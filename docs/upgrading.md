@@ -27,7 +27,7 @@ history:
     with: { kit_ref: 3f2c…(40 hex) }
 ```
 
-Nothing changes until you edit the SHA. Read the changelog first.
+Nothing changes until you edit the SHA. Read the [changelog](../CHANGELOG.md) first.
 
 ## `v2` and later
 
@@ -39,3 +39,12 @@ you move.
 
 Run **setup** once (Actions → mergebot → Run workflow → `setup`). Its health
 check confirms the new version is happy with your repo.
+
+## When the template gains something
+
+Your `.github/workflows/mergebot.yml` is a copy, so it doesn't change when the
+kit does. When a release adds a trigger to the template, the
+[changelog](../CHANGELOG.md) says so, and what you lose without it (usually
+only speed: the bot still notices on its next pass). To catch up, compare your
+file with [`templates/mergebot.yml`](../templates/mergebot.yml) and copy the
+new lines, keeping your `EDIT` line.

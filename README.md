@@ -21,6 +21,19 @@ You steer it from **one pinned issue, the board**. It lists what needs you
 (approve, review again, fix it) and what the bot is doing. It also works in the
 GitHub phone app, where you can tick the boxes.
 
+And around those four:
+
+- **Comment commands**: `/mergebot approve`, `/mergebot fix`, `/mergebot hold`
+  and the rest, typed on the PR you're reading.
+- **Auto-approve while you're away**: for 8 hours or until switched off. It
+  never approves a never-list change or code a fixer wrote.
+- **Stacked PRs**: a PR built on another waits for it, then goes on by itself.
+- **Notifications**: an @-mention when something new needs you, so GitHub
+  pushes it to your phone.
+- **A table of every open PR**, step by step: checks, review, your OK, train.
+- **Self-healing CI**: a check that failed because GitHub lost the runner is
+  re-run once.
+
 ```
 PR opened → your CI runs → green → Claude reviews → PASS → you tick "approve"
           → it boards the next train → train CI green → main moves → PR merged
@@ -38,8 +51,19 @@ PR opened → your CI runs → green → Claude reviews → PASS → you tick "a
 
 ## Install
 
-You copy one file, run one workflow and add one secret. The full steps, with
-nothing assumed, are in **[docs/install.md](docs/install.md)**. In short:
+**Quickest:** from a clone of your repo, with the [GitHub CLI](https://cli.github.com) logged in:
+
+```bash
+curl -fsSLo install.sh https://raw.githubusercontent.com/ktaleb/mergebot/v1/install.sh
+bash install.sh
+```
+
+It opens one PR with the bot's workflow and lets you paste your Claude token
+into `gh`'s own prompt. Merge the PR, run the `setup` task it names, and merge
+the settings PR that follows.
+
+**By hand:** you copy one file, run one workflow and add one secret. The full
+steps, with nothing assumed, are in **[docs/install.md](docs/install.md)**. In short:
 
 1. Copy [`templates/mergebot.yml`](templates/mergebot.yml) to `.github/workflows/mergebot.yml`
    and put your CI workflow's name on the line marked `EDIT`.
@@ -55,11 +79,13 @@ nothing assumed, are in **[docs/install.md](docs/install.md)**. In short:
 |---|---|
 | [Install](docs/install.md) | Every step, including your Claude token and branch protection |
 | [The board](docs/board.md) | Every section and every tick, on desktop and phone |
+| [Commands](docs/commands.md) | `/mergebot …` comments on a PR |
+| [Stacked PRs](docs/stacked-prs.md) | PRs that need another PR first |
 | [Settings](docs/config.md) | Every key in `mergebot.yml`, with its default |
 | [How it keeps you safe](docs/safety.md) | What the bot can and cannot do, and why |
 | [Troubleshooting](docs/troubleshooting.md) | Each health-check line and each refusal, with the fix |
 | [Costs](docs/costs.md) | Claude usage and Actions minutes |
-| [Upgrading](docs/upgrading.md) | Versions, and pinning to a commit |
+| [Upgrading](docs/upgrading.md) · [Changelog](CHANGELOG.md) | Versions, and pinning to a commit |
 | [Examples](examples/) | A small Node repo and a small Python repo, installed |
 
 ## Where it comes from

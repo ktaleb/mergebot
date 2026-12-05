@@ -22,6 +22,9 @@ on:
   # Wake when someone ticks the board.
   issues:
     types: [edited]
+  # Wake when someone types a command (`/mergebot approve`, `/mergebot help` …).
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       task:
@@ -44,6 +47,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_run' ||
       (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'merge-board') && github.event.sender.type != 'Bot') ||
+      (github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/mergebot') && github.event.sender.type != 'Bot') ||
       (github.event_name == 'workflow_dispatch' && inputs.task == 'loop')
     permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
     uses: ktaleb/mergebot/.github/workflows/loop.yml@v1
