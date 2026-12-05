@@ -89,9 +89,22 @@ function moveToDefault(n, branch, who) {
 }
 
 /** The open PRs with what assess() needs. */
-function openPrs() {
-  const fields = 'number,title,url,body,headRefOid,headRefName,isDraft,baseRefName,isCrossRepository,labels,mergeable,additions,deletions,changedFiles,files,commits,statusCheckRollup';
+/**
+ * Each open PR's commit ids (its last 100), for stacked-PR detection. Its own
+ * query: gh's `commits` field also asks for every commit's authors, which on
+ * 100 PRs is over GitHub's 500,000-node limit.
+ */
+function commitOids() {
+  const [owner, name] = REPO.split('/');
+  const q = 'query($o:String!,$r:String!){repository(owner:$o,name:$r){pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number commits(last:100){nodes{commit{oid}}}}}}}';
+  const data = ghJson('api', 'graphql', '-f', `query=${q}`, '-f', `o=${owner}`, '-f', `r=${name}`);
+  return new Map(data.data.repository.pullRequests.nodes.map((p) => [p.number, p.commits.nodes.map((c) => c.commit.oid)]));
+}
+
+function openPrs(stacked) {
+  const fields = 'number,title,url,body,headRefOid,headRefName,isDraft,baseRefName,isCrossRepository,labels,mergeable,additions,deletions,changedFiles,files,statusCheckRollup';
   const list = ghJson('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '100', '--json', fields);
+  const oids = stacked ? commitOids() : new Map();
   return list.map((p) => {
     let files = (p.files ?? []).map((f) => f.path);
     if ((p.changedFiles ?? 0) > files.length) {
@@ -101,7 +114,7 @@ function openPrs() {
       number: p.number, title: p.title, url: p.url, body: p.body ?? '', head: p.headRefOid, headRef: p.headRefName,
       draft: p.isDraft, baseRef: p.baseRefName, isFork: p.isCrossRepository, labels: (p.labels ?? []).map((l) => l.name),
       mergeable: p.mergeable, additions: p.additions, deletions: p.deletions, files,
-      commits: (p.commits ?? []).map((c) => c.oid),
+      commits: oids.get(p.number) ?? [],
       checks: (p.statusCheckRollup ?? []).map((c) => ({
         name: c.name ?? c.context,
         state: c.__typename === 'StatusContext' ? c.state : (c.status === 'COMPLETED' ? c.conclusion : c.status),
@@ -258,7 +271,7 @@ export async function main() {
     processed = { body, ticks: ticksNow, readAt };
 
     // 2. THE OPEN PRs, and the commands typed on them.
-    const prs = openPrs();
+    const prs = openPrs(config.stacked);
     const byNum = new Map(prs.map((p) => [p.number, p]));
     pruneSent(state, prs.map((p) => p.number));
     const approveCmds = [];
