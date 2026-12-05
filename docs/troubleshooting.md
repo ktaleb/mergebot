@@ -104,6 +104,10 @@ The reply says why. The usual reasons:
 
 No reply at all? Check that your `.github/workflows/mergebot.yml` has the
 `issue_comment:` trigger (added in kit 1.1; see [upgrading](upgrading.md)).
+Then open the comment: from **Git Bash on Windows**, `gh pr comment --body
+"/mergebot review"` posts `C:/Program Files/Git/mergebot review`, because Git
+Bash rewrites anything that looks like a path. Run it as
+`MSYS_NO_PATHCONV=1 gh pr comment …`, or type the comment on GitHub.
 
 ## Refusals the fixers write on a PR
 
