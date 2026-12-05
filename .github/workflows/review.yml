@@ -179,6 +179,8 @@ jobs:
         timeout-minutes: 30
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The loop dispatches this run with the job token, so the actor is github-actions[bot].
+          allowed_bots: github-actions
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ github.token }}
           claude_args: |
@@ -255,6 +257,8 @@ jobs:
         timeout-minutes: 6
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The loop dispatches this run with the job token, so the actor is github-actions[bot].
+          allowed_bots: github-actions
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ github.token }}
           claude_args: |
@@ -309,7 +313,7 @@ jobs:
         if: ${{ failure() && steps.claude.outputs.execution_file == '' && env.PIECES == '1' }}
         run: |
           RUN="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          printf '<!-- mergebot:no-verdict {"head":"%s","run":"%s"} -->\nNo verdict — the reviewer could not start (is the `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` secret set and valid?). ([run](%s))\n' "$HEAD_SHA" "$GITHUB_RUN_ID" "$RUN" > "$RUNNER_TEMP/none.md"
+          printf '<!-- mergebot:no-verdict {"head":"%s","run":"%s"} -->\nNo verdict — the reviewer could not start. The [run log](%s) says why; most often the `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` secret is missing or expired.\n' "$HEAD_SHA" "$GITHUB_RUN_ID" "$RUN" > "$RUNNER_TEMP/none.md"
           gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/none.md"
 
   combine:
