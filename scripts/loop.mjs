@@ -25,6 +25,7 @@ import { declaredDeps, dependencies } from './deps.mjs';
 import { BOT_LOGIN, gh, ghJson, REPO, defaultBranch, runUrl, todayUtc, RUN_ID } from './lib.mjs';
 import { marker, records, summarize } from './markers.mjs';
 import { jobIdOf, lostRunner } from './rerun.mjs';
+import { botStartedRuns } from './watch.mjs';
 import { pruneSent, readState, rollDay, sentFor, writeState } from './state.mjs';
 import { step as trainStep } from './train.mjs';
 import { gatherFacts, healthLines } from './setup.mjs';
@@ -509,6 +510,16 @@ export async function main() {
       } catch (e) { say(`could not notify: ${String(e.message).slice(0, 150)}`); }
     }
     state.notified = Object.keys(keys);
+
+    // CI THE BOT STARTED ITSELF never wakes the loop when it ends (scripts/watch.mjs):
+    // name those runs for the watch job, which wakes the loop when one finishes.
+    if (config.ci_workflow && process.env.GITHUB_OUTPUT) {
+      try {
+        const runs = ghJson('api', `repos/${REPO}/actions/workflows/${encodeURIComponent(config.ci_workflow)}/runs?event=workflow_dispatch&per_page=30`).workflow_runs;
+        const ids = botStartedRuns(runs, BOT_LOGIN);
+        if (ids.length) { appendFileSync(process.env.GITHUB_OUTPUT, `watch=${ids.join(',')}\n`); say(`watching CI run(s) ${ids.join(', ')}; the loop wakes when one finishes`); }
+      } catch (e) { say(`could not list CI runs to watch: ${String(e.message).slice(0, 150)}`); }
+    }
 
     if (process.env.GITHUB_STEP_SUMMARY) { try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${view.body}\n\n<details><summary>This run</summary>\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n</details>\n`); } catch { /* a nicety */ } }
     state.failures = 0;

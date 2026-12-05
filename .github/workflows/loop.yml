@@ -15,14 +15,17 @@ on:
       CLAUDE_CODE_OAUTH_TOKEN: { required: false }
       ANTHROPIC_API_KEY: { required: false }
 
-concurrency:
-  group: mergebot-loop
-  cancel-in-progress: false
-
 jobs:
   loop:
+    # One pass at a time. On the job, not the workflow, so a watch job waiting
+    # on CI (below) never holds up the next pass.
+    concurrency:
+      group: mergebot-loop
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      watch: ${{ steps.loop.outputs.watch }}
     permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
     env:
       GH_TOKEN: ${{ github.token }}
@@ -45,6 +48,43 @@ jobs:
             yq -o=json '.' "$RUNNER_TEMP/mergebot.yml" > "$RUNNER_TEMP/config.json" || echo '{"__invalid":true}' > "$RUNNER_TEMP/config.json"
           else echo null > "$RUNNER_TEMP/config.json"; fi
       - name: Run the loop
+        id: loop
         env:
           CONFIG_JSON: ${{ runner.temp }}/config.json
         run: node "$RUNNER_TEMP/kit/scripts/loop.mjs"
+
+  # CI the bot started itself (a train, or after a fixer's push) never wakes the
+  # loop when it ends: GitHub starts no workflow for an event the job token
+  # caused. So wait here for the first such run to finish, then wake the loop.
+  # Costs Actions minutes only while the bot's own CI runs. A newer pass's
+  # watcher replaces this one.
+  watch:
+    needs: loop
+    if: ${{ always() && needs.loop.outputs.watch != '' }}
+    concurrency:
+      group: mergebot-watch
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: { actions: write }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUNS: ${{ needs.loop.outputs.watch }}
+    steps:
+      - name: Wait for the bot's CI, then wake the loop
+        run: |
+          [[ "$RUNS" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "::warning::bad run list"; exit 0; }
+          end=$(( $(date +%s) + 115 * 60 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            for id in ${RUNS//,/ }; do
+              s=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status 2>/dev/null || echo gone)
+              if [ "$s" = completed ] || [ "$s" = gone ]; then
+                echo "CI run $id finished; waking the loop"
+                gh workflow run mergebot.yml -R "$GITHUB_REPOSITORY" --ref "$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)" -f task=loop \
+                  || echo "::warning::could not wake the loop; it runs on its schedule"
+                exit 0
+              fi
+            done
+            sleep 30
+          done
+          echo "CI still running after two hours; the loop's schedule takes over"

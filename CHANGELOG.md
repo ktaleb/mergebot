@@ -4,6 +4,19 @@
 `mergebot.yml`. Where your `.github/workflows/mergebot.yml` can gain something,
 it says so.
 
+## 1.1.1 (2026-12-05)
+
+Found by the first live run on a test repo:
+
+- A train now merges as soon as its CI passes. GitHub sends no "CI finished"
+  event for CI the bot started itself, so the train waited for the hourly
+  schedule. A small watch job now waits on that CI and wakes the bot.
+- Reviews, conflict fixes and auto-fixes start again: the Claude action refused
+  runs the bot itself had started.
+- The bot no longer stops on a GitHub query limit when reading open PRs.
+- A review that could not start says to read its run log, not only to check
+  the secret.
+
 ## 1.1 (2026-12-05)
 
 - **Auto-approve.** A switch on the board, for 8 hours or until switched off.

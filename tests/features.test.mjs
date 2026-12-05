@@ -6,6 +6,7 @@ import { approveHead, parseCommand } from '../scripts/commands.mjs';
 import { loadConfig } from '../scripts/config.mjs';
 import { declaredDeps, dependencies } from '../scripts/deps.mjs';
 import { jobIdOf, lostRunner } from '../scripts/rerun.mjs';
+import { botStartedRuns } from '../scripts/watch.mjs';
 
 const H = (c) => c.repeat(40);
 const NOW = Date.parse('2026-12-04T12:00:00Z');
@@ -192,4 +193,17 @@ test('config: approvers and notify are logins; the new switches default on', () 
   assert.equal(config.stacked, true);
   assert.equal(config.rerun_lost_runners, true);
   assert.equal(loadConfig({ auto_approve: false }).config.auto_approve, false);
+});
+
+test('watch: only CI runs the bot dispatched and that are still going, oldest first', () => {
+  const bot = 'github-actions[bot]';
+  const runs = [
+    { id: 3, event: 'workflow_dispatch', status: 'in_progress', triggering_actor: { login: bot }, created_at: '2026-12-05T20:35:00Z' },
+    { id: 1, event: 'workflow_dispatch', status: 'queued', triggering_actor: { login: bot }, created_at: '2026-12-05T20:30:00Z' },
+    { id: 2, event: 'workflow_dispatch', status: 'completed', triggering_actor: { login: bot }, created_at: '2026-12-05T20:31:00Z' },
+    { id: 4, event: 'workflow_dispatch', status: 'in_progress', triggering_actor: { login: 'someone' }, created_at: '2026-12-05T20:32:00Z' },
+    { id: 5, event: 'pull_request', status: 'in_progress', triggering_actor: { login: bot }, created_at: '2026-12-05T20:33:00Z' },
+  ];
+  assert.deepEqual(botStartedRuns(runs, bot), [1, 3]);
+  assert.deepEqual(botStartedRuns(undefined, bot), []);
 });

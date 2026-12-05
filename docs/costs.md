@@ -38,3 +38,13 @@ minutes a month for the schedule alone. To save minutes, run it less often by
 editing the `cron:` line in `.github/workflows/mergebot.yml`. Every three hours
 is `'17 */3 * * *'`. The bot still wakes whenever CI finishes or you tick
 the board.
+
+CI the bot starts itself (a train, or after a fix) is watched by a small job
+that waits for it and then wakes the bot, because GitHub sends no "CI
+finished" event for runs the bot started. That job uses about as many minutes
+as the CI run it waits on.
+
+CI the bot starts itself (a train, or after a fix) is watched by a small job
+that waits for it and then wakes the bot, because GitHub sends no "CI
+finished" event for runs the bot started. That job uses about as many minutes
+as the CI run it waits on.
