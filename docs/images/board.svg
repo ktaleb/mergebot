@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600" role="img" aria-label="The board: a pinned GitHub issue the bot keeps up to date. It has switches to pause the bot or auto-approve, a Needs you list with an approve tick for each reviewed pull request, the train in flight, and a table of every open PR step by step.">
+  <style>
+    .bg { fill: #ffffff; }
+    .page { fill: #ffffff; stroke: #d0d7de; }
+    .head { fill: #f6f8fa; }
+    .rule { stroke: #d0d7de; }
+    .h1 { fill: #1f2328; font: 600 20px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .h3 { fill: #1f2328; font: 600 15px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .t { fill: #1f2328; font: 14px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .b { fill: #1f2328; font: 600 14px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .m { fill: #59636e; font: 13px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .link { fill: #0969da; font: 14px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .box { fill: #ffffff; stroke: #8c959f; }
+    .boxon { fill: #0969da; stroke: #0969da; }
+    .tick { fill: none; stroke: #ffffff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .pin { fill: #ddf4ff; } .pintext { fill: #0969da; font: 600 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .open { fill: #1a7f37; } .opentext { fill: #ffffff; font: 600 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .hl { fill: #fff8c5; stroke: #d4a72c; }
+    .cell { fill: #f6f8fa; stroke: #d0d7de; }
+    .ok { fill: #1a7f37; } .wait { fill: #bf8700; } .dot { fill: #8c959f; }
+    .note { fill: #ddf4ff; stroke: #54aeff; }
+    .notet { fill: #0969da; font: 600 14px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .notem { fill: #1f2328; font: 13px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .lead { stroke: #54aeff; fill: none; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .page { fill: #0d1117; stroke: #30363d; }
+      .head { fill: #161b22; }
+      .rule { stroke: #30363d; }
+      .h1, .h3, .t, .b { fill: #e6edf3; }
+      .m { fill: #9198a1; }
+      .link { fill: #4493f8; }
+      .box { fill: #0d1117; stroke: #6e7681; }
+      .boxon { fill: #1f6feb; stroke: #1f6feb; }
+      .pin { fill: #121d2f; } .pintext { fill: #4493f8; }
+      .open { fill: #238636; }
+      .hl { fill: #2e2a1a; stroke: #9e6a03; }
+      .cell { fill: #161b22; stroke: #30363d; }
+      .ok { fill: #3fb950; } .wait { fill: #d29922; } .dot { fill: #6e7681; }
+      .note { fill: #121d2f; stroke: #1f6feb; }
+      .notet { fill: #4493f8; }
+      .notem { fill: #e6edf3; }
+      .lead { stroke: #1f6feb; }
+    }
+  </style>
+  <rect class="bg" width="1000" height="600" rx="12"/>
+
+  <!-- the issue -->
+  <rect class="page" x="20" y="20" width="640" height="560" rx="10"/>
+  <path class="head" d="M21 30 Q21 21 30 21 H650 Q659 21 659 30 V88 H21 Z"/>
+  <line class="rule" x1="20" y1="88" x2="660" y2="88"/>
+  <text class="h1" x="40" y="54">mergebot board</text>
+  <text class="m" x="198" y="54">#2</text>
+  <rect class="open" x="40" y="64" width="54" height="18" rx="9"/><text class="opentext" x="67" y="77" text-anchor="middle">Open</text>
+  <rect class="pin" x="102" y="64" width="58" height="18" rx="9"/><text class="pintext" x="131" y="77" text-anchor="middle">Pinned</text>
+  <text class="m" x="170" y="77">mergebot · last run 21:02 UTC · log</text>
+
+  <!-- switches -->
+  <g transform="translate(40,108)">
+    <rect class="box" width="15" height="15" rx="3"/><text class="t" x="24" y="12"><tspan class="b">Pause the bot</tspan> (nothing is reviewed, fixed or merged)</text>
+    <rect class="box" y="24" width="15" height="15" rx="3"/><text class="t" x="24" y="36"><tspan class="b">Run a train now</tspan></text>
+    <rect class="box" y="48" width="15" height="15" rx="3"/><text class="t" x="24" y="60"><tspan class="b">Auto-approve for 8 hours</tspan></text>
+  </g>
+
+  <!-- needs you -->
+  <text class="h3" x="40" y="206">Needs you (1)</text>
+  <rect class="hl" x="32" y="216" width="612" height="62" rx="6"/>
+  <text class="link" x="44" y="238">#6 Fix login redirect</text>
+  <text class="t" x="176" y="238">— passed review: tick <tspan class="b">approve</tspan> to let it merge</text>
+  <rect class="boxon" x="62" y="252" width="15" height="15" rx="3"/><path class="tick" d="M65 259.5 L68.5 263 L74 256"/>
+  <text class="t" x="86" y="264"><tspan class="b">approve</tspan> — let it merge</text>
+
+  <!-- on the platform -->
+  <text class="h3" x="40" y="310">On the platform</text>
+  <text class="t" x="40" y="332">Train with #4 — CI running.</text>
+  <text class="h3" x="40" y="362">Boards next (0)</text>
+  <text class="m" x="40" y="382">Nothing ready.</text>
+
+  <!-- table -->
+  <text class="h3" x="40" y="418">Every open PR, step by step</text>
+  <g transform="translate(40,430)">
+    <rect class="cell" width="600" height="28"/>
+    <text class="b" x="10" y="19">PR</text>
+    <text class="b" x="170" y="19">Checks</text><text class="b" x="240" y="19">Review</text>
+    <text class="b" x="310" y="19">Your OK</text><text class="b" x="385" y="19">Train</text>
+    <text class="b" x="450" y="19">Who has it</text>
+    <rect class="page" y="28" width="600" height="32"/>
+    <text class="link" x="10" y="49">#4 Add div()</text>
+    <circle class="ok" cx="190" cy="44" r="7"/><circle class="ok" cx="262" cy="44" r="7"/>
+    <circle class="ok" cx="334" cy="44" r="7"/><circle class="wait" cx="402" cy="44" r="7"/>
+    <text class="t" x="450" y="49">the bot</text>
+    <rect class="page" y="60" width="600" height="32"/>
+    <text class="link" x="10" y="81">#5 Faster search</text>
+    <circle class="ok" cx="190" cy="76" r="7"/><circle class="wait" cx="262" cy="76" r="7"/>
+    <circle class="dot" cx="334" cy="76" r="4"/><circle class="dot" cx="402" cy="76" r="4"/>
+    <text class="t" x="450" y="81">Claude (reviewing)</text>
+    <rect class="page" y="92" width="600" height="32"/>
+    <text class="link" x="10" y="113">#6 Fix login redirect</text>
+    <circle class="ok" cx="190" cy="108" r="7"/><circle class="ok" cx="262" cy="108" r="7"/>
+    <circle class="wait" cx="334" cy="108" r="7"/><circle class="dot" cx="402" cy="108" r="4"/>
+    <text class="t" x="450" y="113">you</text>
+  </g>
+
+  <!-- notes -->
+  <g>
+    <rect class="note" x="700" y="96" width="280" height="82" rx="10"/>
+    <text class="notet" x="716" y="122">Switches for the whole bot</text>
+    <text class="notem" x="716" y="144">Pause it, run a train now, or let it</text>
+    <text class="notem" x="716" y="163">approve for you while you're away.</text>
+    <path class="lead" d="M700 137 H560" stroke-width="2" stroke-dasharray="4 4"/>
+
+    <rect class="note" x="700" y="214" width="280" height="102" rx="10"/>
+    <text class="notet" x="716" y="240">Needs you: decisions only</text>
+    <text class="notem" x="716" y="262">Tick approve and the PR merges in</text>
+    <text class="notem" x="716" y="281">the next train. Works in the GitHub</text>
+    <text class="notem" x="716" y="300">phone app, too.</text>
+    <path class="lead" d="M700 260 H648" stroke-width="2" stroke-dasharray="4 4"/>
+
+    <rect class="note" x="700" y="432" width="280" height="102" rx="10"/>
+    <text class="notet" x="716" y="458">Where every PR stands</text>
+    <text class="notem" x="716" y="480">Checks, review, your OK, train —</text>
+    <text class="notem" x="716" y="499">and who has it right now. Redrawn</text>
+    <text class="notem" x="716" y="518">on every pass of the bot.</text>
+    <path class="lead" d="M700 490 H644" stroke-width="2" stroke-dasharray="4 4"/>
+  </g>
+</svg>

@@ -1,99 +1,158 @@
+<div align="center">
+
 # mergebot
 
-A merge bot that lives entirely on GitHub Actions. Nothing to host and no
-machine of your own. You set it up yourself in about ten minutes.
+**Claude reviews your pull requests. You approve with one tick. The bot merges them safely.**
 
-It does four jobs on your repo:
+Runs entirely on GitHub Actions — nothing to host, no server, no machine of your own.
 
-- **Reviews** every pull request once its checks are green. Claude reads the code
-  and posts a PASS or FAIL verdict with its findings. The reviewer can only read:
-  it can't run anything, edit anything or post anything itself.
-- **Fixes conflicts** with your main branch. It merges main in, Claude resolves
-  only the conflicted files, the result is tested on a fresh machine, and one
-  merge commit is pushed.
-- **Fixes red PRs** when you ask: a failed review or a failing check. Claude
-  fixes it without write access, a fresh machine re-runs your checks, and one
-  commit is pushed. A fix that skips or weakens a test is refused.
-- **Merges in trains.** Ready PRs are merged onto main together, tested together,
-  and main moves only to the exact commit that passed.
+[![Tests](https://github.com/ktaleb/mergebot/actions/workflows/test.yml/badge.svg)](https://github.com/ktaleb/mergebot/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v1-8250df.svg)](CHANGELOG.md)
 
-You steer it from **one pinned issue, the board**. It lists what needs you
-(approve, review again, fix it) and what the bot is doing. It also works in the
-GitHub phone app, where you can tick the boxes.
+[Get started](#get-started) · [The board](#steer-it-from-one-pinned-issue) · [Commands](docs/commands.md) · [Safety](docs/safety.md) · [Docs](#documentation)
 
-And around those four:
+</div>
 
-- **Comment commands**: `/mergebot approve`, `/mergebot fix`, `/mergebot hold`
-  and the rest, typed on the PR you're reading.
-- **Auto-approve while you're away**: for 8 hours or until switched off. It
-  never approves a never-list change or code a fixer wrote.
-- **Stacked PRs**: a PR built on another waits for it, then goes on by itself.
-- **Notifications**: an @-mention when something new needs you, so GitHub
-  pushes it to your phone.
-- **A table of every open PR**, step by step: checks, review, your OK, train.
-- **Self-healing CI**: a check that failed because GitHub lost the runner is
-  re-run once.
+<br>
 
-```
-PR opened → your CI runs → green → Claude reviews → PASS → you tick "approve"
-          → it boards the next train → train CI green → main moves → PR merged
-```
+<p align="center">
+  <img src="docs/images/flow.svg" width="900" alt="How a pull request gets merged: 1. you open a PR, 2. your CI passes, 3. Claude reviews it, read-only, 4. you approve with one tick, 5. the bot tests it on top of main and merges it.">
+</p>
 
-## What it costs
+## What it does
 
-- **Claude:** your own Claude plan (`claude setup-token`) or an Anthropic API key.
-  It goes in a repository secret, and nobody else's token is ever used. A review
-  is one Claude session. Daily budgets cap how many run (see
-  [config](docs/config.md#budgets)).
-- **GitHub Actions:** public repos pay nothing. On a private repo, every run
-  counts against your free 2,000 minutes a month: a loop run is about a minute,
-  and a review takes 5–10 minutes. See [costs](docs/costs.md).
+| | |
+|---|---|
+| 🔍 **Reviews every PR** | Once your checks are green, Claude reads the change and posts **PASS** or **FAIL** with its findings. The reviewer can only read: it can't run, edit or post anything itself. |
+| ✅ **Waits for your OK** | A reviewed PR merges only after you tick **approve** — on your desktop, in the GitHub phone app, or with a `/mergebot approve` comment. |
+| 🚆 **Merges in trains** | Ready PRs are merged onto main together and tested together. Main moves only to the exact commit that passed. |
+| 🔧 **Fixes conflicts and red PRs** | Claude resolves merge conflicts, and fixes a failing check when you ask. Every fix is re-tested on a fresh machine, and a fix that weakens a test is refused. |
 
-## Install
+Plus: auto-approve while you're away, [stacked PRs](docs/stacked-prs.md),
+@-mention notifications, and an automatic re-run when GitHub loses a CI machine.
 
-**Quickest:** from a clone of your repo, with the [GitHub CLI](https://cli.github.com) logged in:
+## Get started
+
+About ten minutes. Here's what you need before you begin:
+
+- [ ] **Admin rights** on the GitHub repository.
+- [ ] **A CI workflow** that runs your tests on pull requests. No CI yet? [Copy this one](docs/install.md#0-have-a-ci-workflow).
+- [ ] **A Claude subscription or an Anthropic API key.** The bot runs on your own account, never anyone else's.
+- [ ] **The [GitHub CLI](https://cli.github.com)**, logged in (`gh auth login`). Only for the quick install below.
+
+### Step 1 — Install the bot
+
+In a terminal, inside a clone of your repository:
 
 ```bash
 curl -fsSLo install.sh https://raw.githubusercontent.com/ktaleb/mergebot/v1/install.sh
 bash install.sh
 ```
 
-It opens one PR with the bot's workflow and lets you paste your Claude token
-into `gh`'s own prompt. Merge the PR, run the `setup` task it names, and merge
-the settings PR that follows.
+The script finds your CI and opens a pull request named **Install mergebot**.
+It changes nothing on your main branch.
 
-**By hand:** you copy one file, run one workflow and add one secret. The full
-steps, with nothing assumed, are in **[docs/install.md](docs/install.md)**. In short:
+> Prefer to do it by hand? It's one file to copy and one line to edit — see
+> [docs/install.md](docs/install.md).
 
-1. Copy [`templates/mergebot.yml`](templates/mergebot.yml) to `.github/workflows/mergebot.yml`
-   and put your CI workflow's name on the line marked `EDIT`.
-2. Add `workflow_dispatch:` to your CI workflow's `on:`.
-3. Add the secret `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`).
-4. In Actions, open **mergebot**, click **Run workflow** and pick task `setup`. It
-   opens a PR with a `mergebot.yml` filled in from your repo. Read it and merge it.
-5. Open a pull request and watch the board.
+### Step 2 — Give it your Claude token
+
+The script asks for this at the end. If you skipped it, or installed by hand:
+
+1. In a terminal, run `claude setup-token` and copy the token it prints.
+   (Using an Anthropic API key instead? Have that ready.)
+2. On GitHub, open your repository → **Settings** → **Secrets and variables** →
+   **Actions** → **New repository secret**.
+3. **Name:** `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY` for an API key).
+   **Secret:** paste it. Click **Add secret**.
+
+The token stays in your repository's secrets. The bot never shows it, and nobody
+else's token is ever used.
+
+### Step 3 — Merge and run setup
+
+1. Merge the **Install mergebot** pull request.
+2. Start the setup task. In your repository: **Actions** → **mergebot** →
+   **Run workflow** → choose **setup** → **Run workflow**. Or from a terminal:
+
+   ```bash
+   gh workflow run mergebot.yml -f task=setup
+   ```
+3. Setup opens a second pull request, **Set up mergebot**, with your settings
+   filled in from your repository: which checks must pass, how to run your
+   tests, and daily limits. Read it, then merge it.
+
+### Step 4 — Try it
+
+Open any pull request. Within a few minutes of its checks passing, Claude's
+review appears on the PR, and the PR shows up on the board under
+**Needs you**. Tick **approve**, and it merges in the next train.
+
+## Steer it from one pinned issue
+
+The bot keeps one issue pinned to your repository, **the board**. It shows
+what needs you, what the bot is doing, and where every open PR stands. Tick a
+box and the bot acts within a minute or two.
+
+<p align="center">
+  <img src="docs/images/board.svg" width="900" alt="The board: switches to pause the bot or auto-approve; a Needs you list with an approve tick for each reviewed PR; the train in flight; and a table of every open PR, step by step.">
+</p>
+
+It works in the **GitHub phone app** too: open the repository, then **Issues**,
+then the pinned board, and tap a box. Only people with write access can steer
+it. More in [the board guide](docs/board.md).
+
+### Or type a command on the PR
+
+| Comment | What it does |
+|---|---|
+| `/mergebot approve` | Approve the commit the board showed |
+| `/mergebot review` | Review again |
+| `/mergebot fix` | Fix a red PR or a conflict |
+| `/mergebot hold` · `/mergebot unhold` | Keep it out of trains, or let it back in |
+| `/mergebot pause` · `/mergebot resume` | Stop or restart the whole bot |
+| `/mergebot help` | List every command |
+
+## Safe by design
+
+- **The reviewer only reads.** No shell, no edits, no posting. Its verdict is
+  checked and posted by the workflow, not by Claude.
+- **A person approves** every reviewed change before it merges, unless you
+  switch on auto-approve, which still never covers the paths you list as
+  sensitive or code a fixer wrote.
+- **Every fix is re-checked** on a fresh machine with no access to your secrets,
+  and a fix that skips or weakens a test is refused.
+- **Main only moves to a commit that passed**: the train tests exactly what
+  will land.
+
+The full account, including what the bot can never do, is in
+[How it keeps you safe](docs/safety.md).
+
+## What it costs
+
+- **Claude:** your own plan or API key. A review is one Claude session, and
+  daily limits in your settings cap how many run ([details](docs/config.md#budgets)).
+- **GitHub Actions:** free on public repositories. On a private one, each bot
+  pass is about a minute of your 2,000 free monthly minutes, and a review
+  5–10 minutes ([details](docs/costs.md)).
 
 ## Documentation
 
 | | |
 |---|---|
-| [Install](docs/install.md) | Every step, including your Claude token and branch protection |
+| [Install](docs/install.md) | Every step by hand, including branch protection |
 | [The board](docs/board.md) | Every section and every tick, on desktop and phone |
 | [Commands](docs/commands.md) | `/mergebot …` comments on a PR |
 | [Stacked PRs](docs/stacked-prs.md) | PRs that need another PR first |
 | [Settings](docs/config.md) | Every key in `mergebot.yml`, with its default |
 | [How it keeps you safe](docs/safety.md) | What the bot can and cannot do, and why |
-| [Troubleshooting](docs/troubleshooting.md) | Each health-check line and each refusal, with the fix |
+| [Troubleshooting](docs/troubleshooting.md) | Each warning and refusal, with the fix |
 | [Costs](docs/costs.md) | Claude usage and Actions minutes |
 | [Upgrading](docs/upgrading.md) · [Changelog](CHANGELOG.md) | Versions, and pinning to a commit |
 | [Examples](examples/) | A small Node repo and a small Python repo, installed |
 
-## Where it comes from
+---
 
-This is the merge bot that runs a private production repository, packaged so
-any repo can use it. Its safety design carries over unchanged: a read-only
-reviewer, a separate job that checks every fix, a never-list of paths no
-automated decision covers alone, and a person's approval before a reviewed
-change merges.
-
-MIT licensed.
+<sub>This is the merge bot behind a private production repository, packaged so
+any repo can use it. MIT licensed.</sub>
