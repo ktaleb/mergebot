@@ -22,12 +22,10 @@ Runs entirely on GitHub Actions — nothing to host, no server, no machine of yo
 
 ## What it does
 
-| | |
-|---|---|
-| 🔍 **Reviews every PR** | Once your checks are green, Claude reads the change and posts **PASS** or **FAIL** with its findings. The reviewer can only read: it can't run, edit or post anything itself. |
-| ✅ **Waits for your OK** | A reviewed PR merges only after you tick **approve** — on your desktop, in the GitHub phone app, or with a `/mergebot approve` comment. |
-| 🚆 **Merges in trains** | Ready PRs are merged onto main together and tested together. Main moves only to the exact commit that passed. |
-| 🔧 **Fixes conflicts and red PRs** | Claude resolves merge conflicts, and fixes a failing check when you ask. Every fix is re-tested on a fresh machine, and a fix that weakens a test is refused. |
+- 🔍 **Reviews every PR.** Once your checks are green, Claude reads the change and posts **PASS** or **FAIL** with its findings. The reviewer can only read: it can't run, edit or post anything itself.
+- ✅ **Waits for your OK.** A reviewed PR merges only after you tick **approve** — on your desktop, in the GitHub phone app, or with a `/mergebot approve` comment.
+- 🚆 **Merges in trains.** Ready PRs are merged onto main together and tested together. Main moves only to the exact commit that passed.
+- 🔧 **Fixes conflicts and red PRs.** Claude resolves merge conflicts, and fixes a failing check when you ask. Every fix is re-tested on a fresh machine, and a fix that weakens a test is refused.
 
 Plus: auto-approve while you're away, [stacked PRs](docs/stacked-prs.md),
 @-mention notifications, and an automatic re-run when GitHub loses a CI machine.
