@@ -8,7 +8,9 @@ It works in the **GitHub phone app**: open the repo, then Issues, then the
 pinned board, and tap a box.
 
 **Only people with write access steer the bot.** The bot checks who made each
-edit. A tick from anyone else is undone, and the board says so.
+edit. A tick from anyone else is undone, and the board says so. **approve** and
+the auto-approve switch count only when the edit since the last redraw came from
+one person, and that person is an approver.
 
 ## Top
 
@@ -56,6 +58,7 @@ the ticks that work right now.
 | passed review: tick **approve** | **approve** | Records your approval **for the commit the board showed**. If the PR gets a new commit, the approval doesn't carry over: review and approval happen again. |
 | red / review failed | **fix it** | Sends the PR to the auto-fixer, even after two tries or when the head was tried before. |
 | conflicts with main | **fix it** | Sends it to the conflict fixer. |
+| its base PR landed | **move it to the default branch** | Points the PR at the default branch (same as `/mergebot move`). |
 | the review didn't finish / failed 3 times / request lost | **review again** | A full review of the current head, even if it already has a verdict. |
 | changes a workflow file: press Merge yourself | – | GitHub doesn't let the bot's token change workflow files, so merge this one with the PR's own Merge button. |
 | comes from a fork | – | The bot never acts on a fork. Review and merge it yourself. |

@@ -13,15 +13,21 @@ PR **B** depends on open PR **A** when any of these holds:
 |---|---|
 | **opened against its branch** | B's base branch is A's branch. |
 | **built on its commits** | B contains A's latest commit (B was branched from A). |
-| **declared** | B's description has a line `Depends on #A` (also `Requires #A`, `Depends on: #A, #C`). Use this for what git can't see. |
+| **declared** | B's description has a line `Depends on #A` (also `Requires #A`, `Depends on: #A, #C`; at most 5 numbers). Use this for what git can't see. Ignored on drafts and on PRs from forks. |
 
 The board shows B under **The bot is on it** as *waits for #A (how)*.
 
 ## When A lands
 
 B goes on like any PR: its diff is now its own, so it's reviewed, approved and
-merged as usual. A B that was **opened against A's branch** is moved to your
-default branch by the bot, since that branch is finished.
+merged as usual.
+
+A B that was **opened against A's branch** still points at that branch. The bot
+lists it under Needs you with a tick, **move it to the default branch**, or
+type `/mergebot move` on B. The bot never moves it by itself: in a gitflow repo
+a PR against `develop` or `release/*` must stay there. Only branches whose PR
+targets the default branch count as "A's branch", so `develop` itself never
+makes a PR wait.
 
 ## When it needs you
 

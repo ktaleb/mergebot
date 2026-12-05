@@ -22,7 +22,7 @@ import { BOARD_LABEL, BOARD_TITLE, changedTicks, hashBody, parseTicks, plain, re
 import { approveHead, HELP, parseCommand, VERBS } from './commands.mjs';
 import { loadConfig, neverHit } from './config.mjs';
 import { declaredDeps, dependencies } from './deps.mjs';
-import { gh, ghJson, REPO, defaultBranch, runUrl, todayUtc, RUN_ID } from './lib.mjs';
+import { BOT_LOGIN, gh, ghJson, REPO, defaultBranch, runUrl, todayUtc, RUN_ID } from './lib.mjs';
 import { marker, records, summarize } from './markers.mjs';
 import { jobIdOf, lostRunner } from './rerun.mjs';
 import { pruneSent, readState, rollDay, sentFor, writeState } from './state.mjs';
@@ -76,11 +76,16 @@ const canWrite = (login) => WRITERS.has(permissionOf(login));
 const canApprove = (login, config) => canWrite(login)
   && (config.approvers.length === 0 || config.approvers.some((a) => a.toLowerCase() === String(login).toLowerCase()));
 
-/** Who made the latest edit to the board. */
-function lastEditor(number) {
-  const [owner, name] = REPO.split('/');
-  const q = 'query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){editor{login}}}}';
-  return ghJson('api', 'graphql', '-f', `query=${q}`, '-f', `o=${owner}`, '-f', `r=${name}`, '-F', `n=${number}`).data.repository.issue.editor?.login ?? null;
+/** A person asked: point a PR whose base PR landed at the default branch. */
+function moveToDefault(n, branch, who) {
+  try {
+    gh('pr', 'edit', String(n), '-R', REPO, '--base', branch);
+    say(`#${n}: moved to ${branch}, asked by @${who}`);
+    return null;
+  } catch (e) {
+    say(`#${n}: could not move it to ${branch}: ${String(e.message).slice(0, 150)}`);
+    return `could not change its base: ${String(e.stderr || e.message).split('\n')[0].slice(0, 150)}`;
+  }
 }
 
 /** The open PRs with what assess() needs. */
@@ -135,24 +140,57 @@ function newCommands(state) {
 const react = (id, content) => { try { gh('api', '-X', 'POST', `repos/${REPO}/issues/comments/${id}/reactions`, '-f', `content=${content}`); } catch { /* a nicety */ } };
 const reply = (issue, text) => { try { gh('issue', 'comment', String(issue), '-R', REPO, '--body', text); } catch { /* the reaction says it */ } };
 
-/** The facts deps.mjs needs about PRs that are not open. */
-function depFacts(prs, branch) {
+/**
+ * The facts deps.mjs needs about PRs that are not open. Bounded: only
+ * same-repo, non-draft descriptions count, at most MAX_DECLARED numbers each,
+ * MAX_LOOKUPS calls a pass, and a merged PR is remembered (it stays merged).
+ */
+const MAX_LOOKUPS = 20;
+function depFacts(prs, branch, state) {
   const open = new Set(prs.map((p) => p.number));
-  const branches = new Set(prs.map((p) => p.headRef));
-  const closed = {};
-  for (const n of new Set(prs.flatMap((p) => declaredDeps(p.body)))) {
-    if (open.has(n)) continue;
-    try { const q = ghJson('api', `repos/${REPO}/pulls/${n}`); closed[n] = { isPr: true, merged: !!q.merged_at }; } catch { closed[n] = { isPr: false, merged: false }; }
-  }
-  const mergedHeads = {};
-  for (const p of prs) {
-    if (p.baseRef === branch || branches.has(p.baseRef) || p.baseRef in mergedHeads) continue;
+  const owned = new Set(prs.map((p) => p.headRef));
+  state.depMerged ??= [];
+  let lookups = 0;
+  const merged = (n) => {
+    if (state.depMerged.includes(n)) return { isPr: true, merged: true };
+    if (lookups++ >= MAX_LOOKUPS) return null;
     try {
-      const m = ghJson('pr', 'list', '-R', REPO, '--state', 'merged', '--head', p.baseRef, '--limit', '1', '--json', 'number');
-      mergedHeads[p.baseRef] = m[0]?.number ?? null;
-    } catch { mergedHeads[p.baseRef] = null; }
+      const q = ghJson('api', `repos/${REPO}/pulls/${n}`);
+      if (q.merged_at) state.depMerged = [...state.depMerged, n].slice(-500);
+      return { isPr: true, merged: !!q.merged_at };
+    } catch { return { isPr: false, merged: false }; }
+  };
+  const closed = {};
+  for (const n of new Set(prs.filter((p) => !p.isFork && !p.draft).flatMap((p) => declaredDeps(p.body)))) {
+    if (open.has(n)) continue;
+    const f = merged(n);
+    if (f) closed[n] = f;
   }
-  return { defaultBranch: branch, closed, mergedHeads };
+  // B was seen waiting on A because it was opened against A's branch, and A is
+  // no longer open: has A landed?
+  const landedBase = {};
+  for (const p of prs) {
+    const was = state.based?.[p.number];
+    if (!was || p.baseRef === branch || p.baseRef !== was.branch || owned.has(p.baseRef)) continue;
+    if (merged(was.a)?.merged) landedBase[p.number] = was.a;
+  }
+  return { defaultBranch: branch, closed, landedBase };
+}
+
+/**
+ * Everyone but the bot who edited the board after `since` (newest edits).
+ * Falls back to the latest editor when GitHub lists no edit history.
+ */
+function editorsSince(number, since) {
+  const [owner, name] = REPO.split('/');
+  const q = 'query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){editor{login} userContentEdits(last:30){nodes{editedAt editor{login}}}}}}';
+  const issue = ghJson('api', 'graphql', '-f', `query=${q}`, '-f', `o=${owner}`, '-f', `r=${name}`, '-F', `n=${number}`).data.repository.issue;
+  const bot = (l) => !l || l === 'github-actions' || l === BOT_LOGIN;
+  const edits = (issue.userContentEdits?.nodes ?? []).filter((e) => !since || Date.parse(e.editedAt) > Date.parse(since));
+  const who = [...new Set(edits.map((e) => e.editor?.login).filter((l) => !bot(l)))];
+  if (who.length) return who;
+  const last = issue.editor?.login;
+  return bot(last) ? [] : [last];
 }
 
 export async function main() {
@@ -170,16 +208,22 @@ export async function main() {
   try {
     board = boardIssue(state);
     // 1. THE BOARD'S TICKS.
+    const readAt = new Date().toISOString();
     const body = ghJson('api', `repos/${REPO}/issues/${board}`).body ?? '';
     const ticksNow = parseTicks(body);
     const ticks = {}; // per PR: { reviewAgain, fixIt }
     let runNow = false;
     if (state.board.lastHash && hashBody(body) !== state.board.lastHash) {
-      const who = lastEditor(board);
+      // Every person who edited the page since it was last read: a tick is
+      // credited to them ALL, so one person's rights never cover another's tick.
+      const editors = editorsSince(board, state.board.readAt);
+      const who = editors.join(', @') || 'someone';
+      const allWrite = editors.length > 0 && editors.every((l) => canWrite(l));
+      const allApprove = allWrite && editors.every((l) => canApprove(l, config));
       const changes = changedTicks(state.board.lastTicks ?? {}, ticksNow);
-      if (changes.length && !canWrite(who)) {
-        say(`ignored ${changes.length} tick(s) by @${who}: no write access`);
-        extraProblems.push(`A tick by @${who ?? 'someone'} was undone: only people with write access steer the bot.`);
+      if (changes.length && !allWrite) {
+        say(`ignored ${changes.length} tick(s) by @${who}: not everyone who edited has write access`);
+        extraProblems.push(`A tick by @${who} was undone: only people with write access steer the bot.`);
       } else {
         for (const { id, on } of changes) {
           const [kind, a, b] = id.split(':');
@@ -188,8 +232,8 @@ export async function main() {
             if (a === 'run-now' && on) { runNow = true; say(`train asked for by @${who}`); }
             if ((a === 'auto-8h' || a === 'auto-forever') && on) {
               if (!config.auto_approve) continue;
-              if (!canApprove(who, config)) { extraProblems.push(`@${who} tried to switch auto-approve on, but only ${config.approvers.length ? 'the approvers in mergebot.yml' : 'people with write access'} may.`); continue; }
-              state.auto = { by: who, at: started.toISOString(), until: a === 'auto-8h' ? new Date(started.getTime() + AUTO_HOURS * 3600_000).toISOString() : null };
+              if (!allApprove || editors.length !== 1) { extraProblems.push(`Auto-approve was not switched on: only ${config.approvers.length ? 'an approver named in mergebot.yml' : 'someone with write access'} may, alone (edited by @${who}).`); continue; }
+              state.auto = { by: editors[0], at: started.toISOString(), until: a === 'auto-8h' ? new Date(started.getTime() + AUTO_HOURS * 3600_000).toISOString() : null };
               say(`auto-approve switched on by @${who}${state.auto.until ? ` until ${state.auto.until}` : ''}`);
             }
             if (a === 'auto-on' && !on && state.auto) { state.auto = null; say(`auto-approve switched off by @${who}`); }
@@ -204,13 +248,14 @@ export async function main() {
           if (b === 'fix') { (ticks[n] ??= {}).fixIt = true; say(`#${n}: fix it, asked by @${who}`); }
           if (b === 'approve') {
             const head = state.board.heads?.[n];
-            if (!canApprove(who, config)) { extraProblems.push(`@${who} ticked approve on #${n}, but only the approvers in mergebot.yml may approve.`); continue; }
-            if (head) { postApproval(n, head, who); say(`#${n}: approved by @${who} at ${head.slice(0, 12)}`); }
+            if (!allApprove || editors.length !== 1) { extraProblems.push(`The approve tick on #${n} was not counted: only ${config.approvers.length ? 'an approver named in mergebot.yml' : 'someone with write access'} may approve, alone (edited by @${who}). Tick it again.`); continue; }
+            if (head) { postApproval(n, head, editors[0]); say(`#${n}: approved by @${editors[0]} at ${head.slice(0, 12)}`); }
           }
+          if (b === 'retarget') moveToDefault(n, branch, who);
         }
       }
     }
-    processed = { body, ticks: ticksNow };
+    processed = { body, ticks: ticksNow, readAt };
 
     // 2. THE OPEN PRs, and the commands typed on them.
     const prs = openPrs();
@@ -223,9 +268,11 @@ export async function main() {
       const { verb, arg } = c.cmd;
       const p = byNum.get(c.issue);
       const no = (why) => { react(c.id, '-1'); reply(c.issue, `@${c.login} ${why}`); say(`#${c.issue}: refused /mergebot ${verb} by @${c.login}: ${why}`); };
+      // Someone without write access gets a 👎 and nothing else: no reply to
+      // farm, whatever they typed.
+      if (!canWrite(c.login)) { react(c.id, '-1'); say(`#${c.issue}: ignored /mergebot ${verb} by @${c.login}: no write access`); continue; }
       if (verb === 'help') { reply(c.issue, HELP); continue; }
       if (verb === 'unknown') { no(`\`${arg}\` is not a mergebot command. \`/mergebot help\` lists them.`); continue; }
-      if (!canWrite(c.login)) { no('only people with write access to this repo can steer the bot.'); continue; }
       if (VERBS[verb] === 'pr' && !p) { no('that command works on an open pull request.'); continue; }
       if (verb === 'pause' || verb === 'resume') { state.paused = verb === 'pause'; say(`${verb}d by @${c.login} (comment)`); }
       else if (verb === 'train') { runNow = true; say(`train asked for by @${c.login} (comment)`); }
@@ -233,6 +280,12 @@ export async function main() {
       else if (verb === 'urgent' || verb === 'normal') { setLabel(p.number, 'urgent', verb === 'urgent'); p.labels = verb === 'urgent' ? [...new Set([...p.labels, 'urgent'])] : p.labels.filter((l) => l !== 'urgent'); }
       else if (verb === 'review') (ticks[p.number] ??= {}).reviewAgain = true;
       else if (verb === 'fix') (ticks[p.number] ??= {}).fixIt = true;
+      else if (verb === 'move') {
+        if (p.baseRef === branch) { no(`it already targets \`${branch}\`.`); continue; }
+        const err = moveToDefault(p.number, branch, c.login);
+        if (err) { no(err); continue; }
+        p.baseRef = branch;
+      }
       else if (verb === 'approve') {
         if (!canApprove(c.login, config)) { no('only the approvers in mergebot.yml may approve.'); continue; }
         approveCmds.push(c);
@@ -241,14 +294,24 @@ export async function main() {
       react(c.id, '+1');
       if (verb !== 'pause' && verb !== 'resume' && verb !== 'train') say(`#${c.issue}: /mergebot ${verb} by @${c.login}`);
     }
-    state.commands = {
-      since: new Date(started.getTime() - 5 * 60_000).toISOString(),
-      done: [...(state.commands?.done ?? []), ...cmds.map((c) => c.id)].slice(-300),
-    };
+    // Done: every command answered so far. An approve is answered after the
+    // assessment, and marked done only then, so a crash in between retries it.
+    const answered = (ids) => { state.commands.done = [...state.commands.done, ...ids].slice(-300); };
+    state.commands = { since: state.commands?.since, done: state.commands?.done ?? [] };
+    answered(cmds.filter((c) => !approveCmds.includes(c)).map((c) => c.id));
+    const pendingApprovals = approveCmds.length > 0;
+    if (!pendingApprovals) state.commands.since = new Date(started.getTime() - 5 * 60_000).toISOString();
 
     // 3. ASSESS.
     const mainSha = ghJson('api', `repos/${REPO}/git/ref/heads/${branch}`).object.sha;
-    const deps = config.stacked ? dependencies(prs, depFacts(prs, branch)) : {};
+    const deps = config.stacked ? dependencies(prs, depFacts(prs, branch, state)) : {};
+    // Remember who was opened against whose branch, so a landed base is known later.
+    const openNums = new Set(prs.map((p) => p.number));
+    state.based = Object.fromEntries(Object.entries(state.based ?? {}).filter(([n]) => openNums.has(Number(n))));
+    for (const p of prs) {
+      const w = deps[p.number]?.waitingOn?.find((x) => x.how === 'opened against its branch');
+      if (w) state.based[p.number] = { a: w.number, branch: p.baseRef };
+    }
     const left = () => ({
       reviews: config.budgets.reviews - state.spent.reviews,
       conflict_fixes: config.budgets.conflict_fixes - state.spent.conflict_fixes,
@@ -267,11 +330,15 @@ export async function main() {
           const key = `${p.head}:${name}`;
           if (!job || (s.reruns ?? []).includes(key) || reruns >= MAX_RERUNS_PER_PASS) continue;
           try {
-            if (!lostRunner(ghJson('api', `repos/${REPO}/actions/jobs/${job}`))) continue;
-            gh('api', '-X', 'POST', `repos/${REPO}/actions/jobs/${job}/rerun`);
+            // Looked at once per head and check, lost or not: a real failure costs one look.
             (s.reruns ??= []).push(key); reruns++;
+            const jobFacts = ghJson('api', `repos/${REPO}/actions/jobs/${job}`);
+            let notes = [];
+            try { notes = ghJson('api', `repos/${REPO}/check-runs/${job}/annotations?per_page=50`) ?? []; } catch { /* none */ }
+            if (!lostRunner(jobFacts, notes)) continue;
+            gh('api', '-X', 'POST', `repos/${REPO}/actions/jobs/${job}/rerun`);
             for (const x of p.checks) if (x.name === name) x.state = 'QUEUED';
-            say(`#${p.number}: ${name} failed with no failing step (runner lost?): re-run once`);
+            say(`#${p.number}: ${name} failed because GitHub lost its runner: re-run once`);
           } catch (e) { say(`#${p.number}: could not re-run ${name}: ${String(e.message).slice(0, 150)}`); }
         }
       }
@@ -295,8 +362,9 @@ export async function main() {
     // 5. APPROVALS: typed ones, then the auto-approve switch.
     for (const c of approveCmds) {
       const p = assessed.find((x) => x.number === c.issue);
+      answered([c.id]);
       if (p.a.status !== 'approve') { react(c.id, '-1'); reply(c.issue, `@${c.login} nothing to approve yet: ${p.a.why}`); continue; }
-      const h = approveHead(c.cmd.arg, state.board.heads?.[p.number], p.head);
+      const h = approveHead(c.cmd.arg, state.board.heads?.[p.number], p.head, state.board.shownAt?.[p.number], c.created_at);
       if (!h.head) { react(c.id, '-1'); reply(c.issue, `@${c.login} not approved: ${h.why}`); continue; }
       postApproval(p.number, h.head, c.login);
       react(c.id, '+1');
@@ -304,7 +372,10 @@ export async function main() {
       delete recsOf[p.number];
       p.a = assessOne(p).a;
     }
+    if (pendingApprovals) state.commands.since = new Date(started.getTime() - 5 * 60_000).toISOString();
     if (state.auto && !autoApproveOn(state.auto)) { say('auto-approve switched itself off (its time ran out)'); state.auto = null; }
+    // The switch acts in its owner's name: it stops the moment they could not tick approve themselves.
+    if (state.auto && !canApprove(state.auto.by, config)) { say(`auto-approve switched off: @${state.auto.by} may no longer approve`); extraProblems.push(`Auto-approve was switched off: @${state.auto.by}, who switched it on, may no longer approve.`); state.auto = null; }
     if (config.auto_approve && state.auto && !state.paused && !blocked) {
       for (const p of assessed) {
         if (p.a.status !== 'approve') continue;
@@ -327,7 +398,7 @@ export async function main() {
     // Nothing goes to Claude, and nothing merges, until setup is finished: a
     // settings file on the default branch and a Claude token. The health lines
     // under Needs you say which is missing.
-    if (blocked) for (const p of assessed) if (p.a.action && p.a.action.type !== 'retarget') p.a = { ...p.a, action: undefined, why: blocked };
+    if (blocked) for (const p of assessed) if (p.a.action) p.a = { ...p.a, action: undefined, why: blocked };
     const order = [...assessed].sort((x, y) => Number(y.labels.includes('urgent')) - Number(x.labels.includes('urgent')) || x.number - y.number);
     if (!state.paused) {
       for (const p of order) {
@@ -335,13 +406,7 @@ export async function main() {
         if (!act) continue;
         const s = sentFor(state, p.number);
         const at = new Date().toISOString();
-        if (act.type === 'retarget') {
-          try {
-            gh('pr', 'edit', String(p.number), '-R', REPO, '--base', branch);
-            p.a = { ...p.a, why: `moved to \`${branch}\`: its checks run again` };
-            say(`#${p.number}: the PR it was built on landed; moved it to ${branch}`);
-          } catch (e) { p.a = { ...p.a, who: 'you', needsYou: true, why: `the PR it was built on landed, but it could not be moved to \`${branch}\`: change its base yourself` }; say(`#${p.number}: retarget failed: ${String(e.message).slice(0, 150)}`); }
-        } else if (act.type === 'review') {
+        if (act.type === 'review') {
           if (inFlight.review >= IN_FLIGHT.review) { p.a = { ...p.a, action: undefined, why: 'green: queued for the reviewer' }; continue; }
           dispatch('review', { pr: p.number, head: p.head, mode: act.mode, base: act.base, force: String(act.force) });
           s.review.push({ head: p.head, at }); state.spent.reviews += act.cost; inFlight.review++;
@@ -409,12 +474,17 @@ export async function main() {
     const edited = hashBody(again) !== hashBody(body);
     state.board.lastHash = hashBody(edited ? body : view.body);
     state.board.lastTicks = edited ? ticksNow : view.ticks;
+    state.board.readAt = edited ? readAt : new Date().toISOString();
+    // When each head was FIRST shown, so a typed approve written before it never approves it.
+    state.board.shownAt ??= {};
+    for (const [n, h] of Object.entries(view.heads)) if (state.board.heads?.[n] !== h || !state.board.shownAt[n]) state.board.shownAt[n] = new Date().toISOString();
     state.board.heads = { ...(state.board.heads ?? {}), ...view.heads };
+    for (const n of Object.keys(state.board.shownAt)) if (!openNums.has(Number(n))) { delete state.board.shownAt[n]; delete state.board.heads[n]; }
 
     // NEW DECISIONS: one comment on the board @-mentioning whoever asked
     // (`notify:` in mergebot.yml), only for what was not there last pass.
     const keys = Object.fromEntries([
-      ...shown.filter((p) => p.a.needsYou).map((p) => [`pr:${p.number}:${p.a.status}:${p.head}`, `[#${p.number}](${p.url}) ${plain(p.title)} — ${p.a.why}`]),
+      ...shown.filter((p) => p.a.needsYou && p.a.status !== 'ignored').map((p) => [`pr:${p.number}:${p.a.status}:${p.head}`, `[#${p.number}](${p.url}) ${plain(p.title)} — ${p.a.why}`]),
       ...allProblems.map((x) => [`p:${hashBody(x).slice(0, 16)}`, `⚠️ ${x}`]),
     ]);
     const fresh = Object.keys(keys).filter((k) => state.notified && !state.notified.includes(k));
@@ -442,7 +512,7 @@ export async function main() {
         const next = note + cur.replace(/^> ❌ \*\*The last mergebot run failed\*\*[^\n]*\n\n/, '');
         gh('issue', 'edit', String(board), '-R', REPO, '--body', next);
         // Only if this run already acted on the ticks; otherwise the next run must still see them.
-        if (processed && hashBody(cur) === hashBody(processed.body)) { state.board.lastHash = hashBody(next); state.board.lastTicks = processed.ticks; }
+        if (processed && hashBody(cur) === hashBody(processed.body)) { state.board.lastHash = hashBody(next); state.board.lastTicks = processed.ticks; state.board.readAt = processed.readAt; }
       } catch { /* the run's red X is the last resort */ }
     }
   }

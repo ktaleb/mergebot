@@ -56,7 +56,7 @@ export function assess(pr, ctx) {
   const labels = new Set(pr.labels ?? []);
 
   const deps = c.stacked ? ctx.deps : null;
-  const stacked = deps && (deps.waitingOn?.length || deps.problem || deps.retarget);
+  const stacked = deps && (deps.waitingOn?.length || deps.problem || deps.landedBase);
   if (pr.baseRef !== ctx.defaultBranch && !stacked) return out('ignored', 'nobody', `targets \`${pr.baseRef}\`, not \`${ctx.defaultBranch}\``);
   if (pr.isFork) return out('ignored', 'you', 'comes from a fork: the bot never acts on a fork — review and merge it yourself');
   if (pr.draft) return out('draft', 'author', 'a draft');
@@ -66,7 +66,7 @@ export function assess(pr, ctx) {
   // STACKED: it needs another PR first.
   if (deps?.problem) return out('waiting', 'you', deps.problem);
   if (deps?.waitingOn?.length) return out('waiting', 'bot', waitWords(deps));
-  if (deps?.retarget) return out('waiting', 'bot', `the PR it was built on landed: moving it to \`${ctx.defaultBranch}\``, { action: { type: 'retarget' } });
+  if (deps?.landedBase) return out('retarget', 'you', `#${deps.landedBase}, which it was opened against, has landed: tick **move it to \`${ctx.defaultBranch}\`** (or change its base yourself)`);
 
   // CONFLICTS WITH MAIN: the conflict fixer's, or a person's.
   if (pr.mergeable === 'CONFLICTING') {

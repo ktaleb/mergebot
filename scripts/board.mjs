@@ -162,6 +162,7 @@ export function actionsFor(p) {
   if (p.a.status === 'approve') a.push(['**approve** — let it merge', 'approve']);
   if (p.a.status === 'review') a.push(['**review again**', 'review']);
   if (p.a.status === 'red' || p.a.status === 'conflict') a.push(['**fix it** — send it to the bot', 'fix']);
+  if (p.a.status === 'retarget') a.push(['**move it to the default branch**', 'retarget']);
   return a;
 }
 

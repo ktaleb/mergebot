@@ -9,18 +9,20 @@ it says so.
 - **Auto-approve.** A switch on the board, for 8 hours or until switched off.
   It approves what your own tick could approve, and never a never-list change or
   a fixer's commit. See [the board](docs/board.md#auto-approve).
-- **Comment commands.** `/mergebot approve`, `review`, `fix`, `hold`, `urgent`,
+- **Comment commands.** `/mergebot approve`, `review`, `fix`, `move`, `hold`, `urgent`,
   `pause`, `train`, `help`, typed on a PR. See [commands](docs/commands.md).
   **Your workflow file:** add the `issue_comment` trigger and the loop's
   `issue_comment` condition from [the template](templates/mergebot.yml). Without
   them, commands are still read, but only on the next pass (hourly by default).
-- **Stacked PRs.** A PR built on another one waits for it, and is moved to the
-  default branch when it lands. See [stacked PRs](docs/stacked-prs.md).
+- **Stacked PRs.** A PR built on another one waits for it. When that one lands,
+  a PR opened against its branch is offered a **move** tick (never moved by
+  itself). See [stacked PRs](docs/stacked-prs.md).
 - **Notifications.** `notify: [login]` @-mentions you on the board when
   something new needs you.
 - **Approvers.** `approvers: [login]` limits who may approve.
-- **Lost runners.** A required check that failed with no failing step is re-run
-  once.
+- **Lost runners.** A required check whose runner went away (GitHub's own
+  "lost communication" or "shutdown signal" note, or no runner at all) is re-run
+  once. A check you cancelled is not.
 - **Every open PR, step by step.** A per-PR table on the board, and the board
   in each loop run's summary.
 - **`install.sh`.** Installs the bot on your repo from your own terminal: one

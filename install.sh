@@ -34,8 +34,23 @@ DEF=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
 say "Installing mergebot on $REPO (default branch $DEF)"
 
 [ -z "$(git status --porcelain)" ] || die "your working tree has changes; commit or stash them first"
+ORIG=$(git symbolic-ref -q --short HEAD || git rev-parse HEAD)
 git fetch -q origin "$DEF" || die "could not fetch $DEF"
 git switch -q -c "$BR" "origin/$DEF" || die "could not create the branch $BR (left from an earlier try? delete it: git branch -D $BR)"
+PUSHED=0
+DONE=0
+# Any failure before the PR exists puts your clone back as it was: your branch,
+# no edited files, no install branch.
+cleanup() {
+  [ "$DONE" = 1 ] && return
+  # The tree was clean when we started, so anything untracked now is ours.
+  rm -f "$WF" "$WF.tmp" "${CI_FILE:-}.tmp" 2>/dev/null || true
+  git reset -q --hard
+  git switch -q "$ORIG" 2>/dev/null || git checkout -q "$ORIG"
+  if [ "$PUSHED" = 0 ]; then git branch -q -D "$BR" 2>/dev/null || true; else
+    echo "The branch $BR was pushed; delete it with: git push origin --delete $BR" >&2; fi
+}
+trap cleanup EXIT
 say "Working on a new branch, $BR, from origin/$DEF"
 [ ! -e "$WF" ] || die "$WF already exists. To upgrade, see https://github.com/$KIT_REPO/blob/main/docs/upgrading.md"
 
@@ -51,19 +66,32 @@ if [ "${#CANDIDATES[@]}" -eq 1 ]; then
   CI_FILE="${CANDIDATES[0]}"
 else
   say "Which workflow is your CI (the one that tests pull requests)?"
+  CI_FILE=""
   select CI_FILE in "${CANDIDATES[@]}"; do [ -n "${CI_FILE:-}" ] && break; done
+  [ -n "${CI_FILE:-}" ] || die "no workflow chosen"
 fi
-CI_NAME=$(grep -m1 '^name:' "$CI_FILE" | sed -e 's/^name:[[:space:]]*//' -e 's/[[:space:]]*#.*$//' -e 's/^["'"'"']//' -e 's/["'"'"']$//' -e 's/[[:space:]]*$//' || true)
-[ -n "$CI_NAME" ] || CI_NAME="$CI_FILE"   # GitHub names a workflow with no name: by its path
-case "$CI_NAME" in
-  *[][,\'\"/\&\\]*) die "your CI's name ($CI_NAME) has characters this script won't put in YAML; follow docs/install.md by hand" ;;
+# The workflow's name: as YAML writes it — quoted (up to the closing quote) or
+# plain (up to a comment).
+LINE=$(grep -m1 '^name:' "$CI_FILE" || true)
+V="${LINE#name:}"
+V="${V#"${V%%[![:space:]]*}"}"
+case "$V" in
+  \"*) V="${V#\"}"; CI_NAME="${V%%\"*}" ;;
+  \'*) V="${V#\'}"; CI_NAME="${V%%\'*}" ;;
+  *) CI_NAME=$(printf '%s' "$V" | sed -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//') ;;
 esac
+[ -n "$CI_NAME" ] || die "$CI_FILE has no 'name:' line; give it one (for example: name: CI), commit, and run this again"
+printf '%s' "$CI_NAME" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()-]*$' \
+  || die "your CI's name ($CI_NAME) has characters this script won't write into YAML; follow docs/install.md by hand"
 say "CI: $CI_FILE (name: $CI_NAME)"
 
 # workflow_dispatch: the bot starts your CI on its train branch with it.
-if ! grep -q 'workflow_dispatch' "$CI_FILE"; then
+if ! grep -Eq '^[^#]*workflow_dispatch' "$CI_FILE"; then
   if grep -q '^on:[[:space:]]*$' "$CI_FILE"; then
-    awk 'BEGIN{d=0} {print} /^on:[[:space:]]*$/ && !d {print "  workflow_dispatch:   # mergebot starts CI on its train branch"; d=1}' "$CI_FILE" > "$CI_FILE.tmp"
+    # Indented like the trigger already under on:, so the YAML stays what it was.
+    IND=$(awk 'f && NF && $0 !~ /^[[:space:]]*#/ { match($0, /^[[:space:]]*/); print substr($0, 1, RLENGTH); exit } /^on:[[:space:]]*$/ { f=1 }' "$CI_FILE")
+    [ -n "$IND" ] || IND="  "
+    awk -v ind="$IND" 'BEGIN{d=0} {print} /^on:[[:space:]]*$/ && !d {print ind "workflow_dispatch:   # mergebot starts CI on its train branch"; d=1}' "$CI_FILE" > "$CI_FILE.tmp"
     mv "$CI_FILE.tmp" "$CI_FILE"
     say "Added workflow_dispatch to $CI_FILE"
   else
@@ -74,8 +102,8 @@ fi
 # 2. THE BOT'S WORKFLOW.
 gh api "repos/$KIT_REPO/contents/templates/mergebot.yml?ref=$KIT_REF" -H 'Accept: application/vnd.github.raw' > "$WF" \
   || die "could not download the template from $KIT_REPO@$KIT_REF"
-sed -e "s/^\(    workflows: \)\[CI\].*EDIT.*\$/\1[$CI_NAME]   # the name: of your CI workflow/" "$WF" > "$WF.tmp" && mv "$WF.tmp" "$WF"
-grep -qF "workflows: [$CI_NAME]" "$WF" || die "could not set your CI's name in the template"
+sed -e "s/^\(    workflows: \)\[CI\].*EDIT.*\$/\1[\"$CI_NAME\"]   # the name: of your CI workflow/" "$WF" > "$WF.tmp" && mv "$WF.tmp" "$WF"
+grep -qF "workflows: [\"$CI_NAME\"]" "$WF" || die "could not set your CI's name in the template"
 if [ "$KIT_REF" != v1 ]; then
   sed -e "s/@v1\$/@$KIT_REF/" -e "s/kit_ref: v1/kit_ref: $KIT_REF/" "$WF" > "$WF.tmp" && mv "$WF.tmp" "$WF"
 fi
@@ -84,9 +112,12 @@ fi
 git add "$WF" "$CI_FILE"
 git commit -q -m "Install mergebot" -m "The merge bot's workflow (https://github.com/$KIT_REPO). Everything it does runs on GitHub Actions."
 git push -q -u origin "$BR" || die "could not push (does your gh login have the 'workflow' scope? run: gh auth refresh -s workflow)"
+PUSHED=1
 PR=$(gh pr create --base "$DEF" --head "$BR" --title "Install mergebot" --body "Adds \`$WF\` (the merge bot, https://github.com/$KIT_REPO), woken by the CI workflow \`$CI_NAME\`.
 
 After merging, run the **setup** task once: Actions → mergebot → Run workflow → \`setup\`. It opens a second PR with \`mergebot.yml\`, filled in from this repo.")
+[ -n "$PR" ] || die "could not open the pull request"
+DONE=1
 say "Opened $PR"
 
 # 4. THE CLAUDE TOKEN.
@@ -94,10 +125,11 @@ if gh secret list -R "$REPO" 2>/dev/null | grep -Eq '^(CLAUDE_CODE_OAUTH_TOKEN|A
   say "A Claude secret is already set."
 else
   say "The bot needs your Claude token. Get one by running:  claude setup-token   (or use an Anthropic API key)"
-  read -r -p "Store it now? [t = Claude token / k = API key / n = later] " ans
+  ans=n
+  read -r -p "Store it now? [t = Claude token / k = API key / n = later] " ans || ans=n
   case "${ans:-t}" in
-    [Tt]*|[Yy]*) gh secret set CLAUDE_CODE_OAUTH_TOKEN -R "$REPO" ;;
-    [Kk]*) gh secret set ANTHROPIC_API_KEY -R "$REPO" ;;
+    [Tt]*|[Yy]*) gh secret set CLAUDE_CODE_OAUTH_TOKEN -R "$REPO" || say "Not stored. Add it later in Settings → Secrets and variables → Actions." ;;
+    [Kk]*) gh secret set ANTHROPIC_API_KEY -R "$REPO" || say "Not stored. Add it later in Settings → Secrets and variables → Actions." ;;
     *) say "Skipped. Add it later: Settings → Secrets and variables → Actions → New repository secret." ;;
   esac
 fi

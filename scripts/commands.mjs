@@ -4,6 +4,7 @@
 //   /mergebot approve [sha]   approve the commit the board showed (or the one named)
 //   /mergebot review          review again (a full review of the current head)
 //   /mergebot fix             send it to the auto-fixer or the conflict fixer
+//   /mergebot move            move a PR whose base PR landed onto the default branch
 //   /mergebot hold | unhold   set or clear `hold`
 //   /mergebot urgent | normal set or clear `urgent`
 //   /mergebot pause | resume  the whole bot (on any PR or the board)
@@ -15,10 +16,10 @@
 // command is never lost when several arrive at once. Parsing is pure.
 
 export const VERBS = {
-  approve: 'pr', review: 'pr', fix: 'pr', hold: 'pr', unhold: 'pr', urgent: 'pr', normal: 'pr',
+  approve: 'pr', review: 'pr', fix: 'pr', move: 'pr', hold: 'pr', unhold: 'pr', urgent: 'pr', normal: 'pr',
   pause: 'any', resume: 'any', train: 'any', help: 'any',
 };
-const ALIASES = { 'review-again': 'review', 'fix-it': 'fix', 'not-urgent': 'normal', 'run-train': 'train', unpause: 'resume' };
+const ALIASES = { 'review-again': 'review', 'fix-it': 'fix', 'not-urgent': 'normal', 'run-train': 'train', unpause: 'resume', retarget: 'move' };
 
 /** { verb, arg } from a comment, or null when it is not a command. Pure. */
 export function parseCommand(body) {
@@ -36,6 +37,7 @@ export const HELP = [
   '- `/mergebot approve [sha]` — approve the commit the board showed, or the one named',
   '- `/mergebot review` — review again',
   '- `/mergebot fix` — send it to the auto-fixer or the conflict fixer',
+  '- `/mergebot move` — move a PR whose base PR landed onto the default branch',
   '- `/mergebot hold` · `/mergebot unhold`',
   '- `/mergebot urgent` · `/mergebot normal`',
   '- `/mergebot pause` · `/mergebot resume` · `/mergebot train`',
@@ -44,15 +46,19 @@ export const HELP = [
 /**
  * Which head an approve command approves. Pure.
  * Without a sha: the head the board last showed for that PR (what the person
- * was looking at). With one: that head, if the PR is still there.
+ * was looking at), and only if the board showed it BEFORE the comment was
+ * written. With one: that head, if it is still the PR's head.
  * @returns {{ head?: string, why?: string }}
  */
-export function approveHead(arg, shownHead, currentHead) {
+export function approveHead(arg, shownHead, currentHead, shownAt = null, commentAt = null) {
   if (arg) {
     if (currentHead && currentHead.startsWith(arg)) return { head: currentHead };
     return { why: `\`${arg}\` is not this PR's current head (\`${(currentHead ?? '').slice(0, 12)}\`)` };
   }
   if (!shownHead) return { why: 'the board has not shown this PR as waiting for approval yet; name the commit: `/mergebot approve <sha>`' };
   if (currentHead && shownHead !== currentHead) return { why: `the PR moved since the board showed \`${shownHead.slice(0, 12)}\`; it needs a new review first` };
+  if (shownAt && commentAt && Date.parse(shownAt) > Date.parse(commentAt)) {
+    return { why: `the board showed \`${shownHead.slice(0, 12)}\` only after your comment; approve again, or name it: \`/mergebot approve ${shownHead.slice(0, 12)}\`` };
+  }
   return { head: shownHead };
 }

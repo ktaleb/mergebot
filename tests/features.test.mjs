@@ -46,12 +46,23 @@ test('dependencies: based, stacked and declared; a closed one and a loop are a p
   assert.match(loop[11].problem, /loop/);
 });
 
-test('dependencies: a merged declared PR is fine; a landed base branch means retarget', () => {
+test('dependencies: a merged declared PR is fine; a landed base is a fact the loop found, never a guess', () => {
   const b = pr({ number: 2, baseRef: 'feat/a', body: 'Depends on #1' });
-  const d = dependencies([b], { defaultBranch: 'main', closed: { 1: { isPr: true, merged: true } }, mergedHeads: { 'feat/a': 1 } });
-  assert.deepEqual(d[2], { waitingOn: [], retarget: true });
-  const lost = dependencies([b], { defaultBranch: 'main', closed: { 1: { isPr: true, merged: true } }, mergedHeads: { 'feat/a': null } });
-  assert.match(lost[2].problem, /never landed/);
+  const d = dependencies([b], { defaultBranch: 'main', closed: { 1: { isPr: true, merged: true } }, landedBase: { 2: 1 } });
+  assert.deepEqual(d[2], { waitingOn: [], landedBase: 1 });
+  assert.deepEqual(dependencies([b], { defaultBranch: 'main', closed: {}, landedBase: {} })[2], { waitingOn: [] }, 'no fact: ignored as before');
+});
+
+test('dependencies: gitflow — PRs into develop do not wait on a develop to main PR; forks steer nothing', () => {
+  const release = pr({ number: 1, head: H('1'), headRef: 'develop', baseRef: 'main' });
+  const feature = pr({ number: 2, head: H('2'), headRef: 'feat/x', baseRef: 'develop', commits: [H('2')] });
+  const fork = pr({ number: 3, head: H('3'), headRef: 'f', isFork: true, body: 'Depends on #1', commits: [H('1'), H('3')] });
+  const d = dependencies([release, feature, fork], { defaultBranch: 'main', closed: {}, landedBase: {} });
+  assert.deepEqual(d[2].waitingOn.map((w) => w.how), ['opened against its branch'], 'still waits while open (it was ignored before; nothing is moved)');
+  assert.deepEqual(d[3], { waitingOn: [] });
+  const stackedOnFork = pr({ number: 4, head: H('4'), headRef: 'y', baseRef: 'f', commits: [H('3'), H('4')] });
+  assert.deepEqual(dependencies([fork, stackedOnFork], { defaultBranch: 'main', closed: {}, landedBase: {} })[4].waitingOn, []);
+  assert.deepEqual(declaredDeps('Depends on #1, #2, #3, #4, #5, #6, #7'), [1, 2, 3, 4, 5], 'at most five');
 });
 
 test('assess: a waiting PR gets no review, no fix, no train', () => {
@@ -61,8 +72,10 @@ test('assess: a waiting PR gets no review, no fix, no train', () => {
   assert.equal(w.action, undefined);
   assert.equal(w.ready, false);
   assert.match(w.why, /waits for #1 \(declared\)/);
-  const r = assess(pr({ baseRef: 'feat/a' }), ctx({ deps: { waitingOn: [], retarget: true } }));
-  assert.equal(r.action.type, 'retarget');
+  const r = assess(pr({ baseRef: 'feat/a' }), ctx({ deps: { waitingOn: [], landedBase: 1 } }));
+  assert.equal(r.status, 'retarget');
+  assert.equal(r.needsYou, true, 'a person moves it, never the bot');
+  assert.equal(r.action, undefined);
   assert.equal(assess(pr({ baseRef: 'feat/a' }), ctx({ deps: { waitingOn: [] } })).status, 'ignored', 'another base with no PR behind it is still ignored');
   assert.equal(assess(pr(), ctx({ deps: { waitingOn: [], problem: 'x' } })).needsYou, true);
   const off = assess(pr(), ctx({ config: cfg({ stacked: false }), deps: { waitingOn: [{ number: 1, how: 'declared' }] } }));
@@ -70,6 +83,10 @@ test('assess: a waiting PR gets no review, no fix, no train', () => {
 });
 
 // ---- commands
+
+test('parseCommand: move and its alias', () => {
+  assert.deepEqual(parseCommand('/mergebot retarget'), { verb: 'move', arg: null });
+});
 
 test('parseCommand: first line only; aliases; unknown words are said, not ignored', () => {
   assert.deepEqual(parseCommand('/mergebot approve'), { verb: 'approve', arg: null });
@@ -88,6 +105,8 @@ test('approveHead: the head the board showed, or a named one that is current', (
   assert.match(approveHead(null, undefined, H('b')).why, /name the commit/);
   assert.deepEqual(approveHead('bbbbbbb', undefined, H('b')), { head: H('b') });
   assert.match(approveHead('aaaaaaa', H('a'), H('b')).why, /not this PR's current head/);
+  assert.match(approveHead(null, H('a'), H('a'), '2026-12-04T12:05:00Z', '2026-12-04T12:00:00Z').why, /only after your comment/, 'shown after the comment was written');
+  assert.deepEqual(approveHead(null, H('a'), H('a'), '2026-12-04T11:55:00Z', '2026-12-04T12:00:00Z'), { head: H('a') });
 });
 
 // ---- auto-approve
@@ -122,10 +141,14 @@ test('an auto-approval reads as one on the board', () => {
 
 // ---- lost runners
 
-test('lostRunner: a failed job with no failing step, or none started; jobIdOf', () => {
-  assert.equal(lostRunner({ status: 'completed', conclusion: 'failure', steps: [{ conclusion: 'success' }, { conclusion: 'cancelled' }] }), true);
-  assert.equal(lostRunner({ status: 'completed', conclusion: 'failure', steps: [] }), true);
-  assert.equal(lostRunner({ status: 'completed', conclusion: 'failure', steps: [{ conclusion: 'failure' }] }), false, 'a real failure');
+test('lostRunner: only GitHub saying the runner went away, or no runner at all; jobIdOf', () => {
+  const cancelled = { status: 'completed', conclusion: 'failure', runner_name: 'r', steps: [{ conclusion: 'success' }, { conclusion: 'cancelled' }] };
+  assert.equal(lostRunner(cancelled, [{ message: 'The runner has received a shutdown signal.' }]), true);
+  assert.equal(lostRunner(cancelled, [{ message: 'The self-hosted runner lost communication with the server.' }]), true);
+  assert.equal(lostRunner(cancelled, []), false, 'a timeout, a fail-fast sibling or a person cancelling is not a lost runner');
+  assert.equal(lostRunner(cancelled, [{ message: 'The job running on runner r has exceeded the maximum execution time of 10 minutes.' }]), false);
+  assert.equal(lostRunner({ status: 'completed', conclusion: 'failure', steps: [] }), true, 'never got a runner');
+  assert.equal(lostRunner({ status: 'completed', conclusion: 'failure', steps: [{ conclusion: 'failure' }] }, [{ message: 'shutdown signal' }]), false, 'a real failure');
   assert.equal(lostRunner({ status: 'completed', conclusion: 'success', steps: [] }), false);
   assert.equal(lostRunner({ status: 'in_progress', conclusion: null }), false);
   assert.equal(jobIdOf('https://github.com/o/r/actions/runs/123/job/456'), '456');

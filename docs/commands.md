@@ -11,6 +11,7 @@ The command must be the **first line** of the comment:
 | `/mergebot approve 3f2c9a1` | Approves that commit, if it's still the PR's head. |
 | `/mergebot review` | Reviews the current head again (a full review). |
 | `/mergebot fix` | Sends the PR to the auto-fixer, or to the conflict fixer when it conflicts with main. |
+| `/mergebot move` | Moves a PR whose base PR has landed onto the default branch (see [stacked PRs](stacked-prs.md)). |
 | `/mergebot hold` · `/mergebot unhold` | Sets or clears the `hold` label. |
 | `/mergebot urgent` · `/mergebot normal` | Sets or clears the `urgent` label. |
 | `/mergebot pause` · `/mergebot resume` | Pauses or resumes the whole bot (works on any PR or on the board). |
@@ -33,7 +34,7 @@ GitHub folds the runs together.
 - **approve** additionally needs you to be in `approvers` when
   [`mergebot.yml`](config.md#approvers-list-of-logins-default-) names anyone.
 
-A command from anyone else gets 👎 and changes nothing.
+A command from anyone else gets only a 👎, with no reply, and changes nothing.
 
 ## Approve means "the code I read"
 
