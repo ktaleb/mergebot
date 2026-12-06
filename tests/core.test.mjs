@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { matches } from '../scripts/glob.mjs';
 import { loadConfig, neverHit, tierFloor } from '../scripts/config.mjs';
 import { parseMarker, marker, recordsFrom, summarize, isTrustedRun } from '../scripts/markers.mjs';
-import { pickBatch, split } from '../scripts/train.mjs';
+import { pickBatch, split, statusesToMirror } from '../scripts/train.mjs';
 import { plan, pieceDiff, combine } from '../scripts/pieces.mjs';
 import { decide } from '../scripts/delta.mjs';
 
@@ -123,4 +123,15 @@ test('delta: any doubt is a full review', () => {
   assert.equal(decide({ ...base, lines: 101 }).mode, 'full');
   assert.equal(decide({ ...base, files: ['src/a.js', '.github/workflows/ci.yml'] }).mode, 'full');
   assert.equal(decide({ ...base, files: [] }).mode, 'full');
+});
+
+test('train: only a required check that passed in the train run is restated as a status', () => {
+  const runs = [
+    { name: 'test', status: 'completed', conclusion: 'success', check_suite: { id: 7 }, html_url: 'a' },
+    { name: 'lint', status: 'completed', conclusion: 'failure', check_suite: { id: 7 }, html_url: 'b' },
+    { name: 'lint', status: 'completed', conclusion: 'success', check_suite: { id: 6 }, html_url: 'c' },
+    { name: 'build', status: 'in_progress', conclusion: null, check_suite: { id: 7 } },
+  ];
+  assert.deepEqual(statusesToMirror(runs, 7, ['test', 'lint', 'build', 'docs']), [{ context: 'test', target_url: 'a' }]);
+  assert.deepEqual(statusesToMirror(undefined, 7, ['test']), []);
 });

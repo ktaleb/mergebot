@@ -66,7 +66,11 @@ script, a test) ever runs in a job that holds your Claude token.
   from someone with write access (approve: an approver), and is read only from
   the comment's first line. Anyone else gets 👎 and changes nothing.
 - **Main moves only to a tested commit.** The train fast-forwards your default
-  branch to the exact commit CI passed on, never anything else.
+  branch to the exact commit CI passed on, never anything else. Branch
+  protection does not count CI the bot started itself, so before it moves main
+  the bot restates each required check that passed in that very run as a
+  commit status of the same name (`statuses: write`). A check that failed,
+  or ran anywhere else, is never restated.
 - **Never a fork, never a draft.**
 - **Budgets a re-push can't reset**, and never the same head twice without
   your tick. After three failed reviews in a row, the bot stops sending reviews

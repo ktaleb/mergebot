@@ -26,7 +26,9 @@ jobs:
     timeout-minutes: 15
     outputs:
       watch: ${{ steps.loop.outputs.watch }}
-    permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
+    # No permissions block: the job takes exactly what your mergebot.yml grants it
+    # (templates/mergebot.yml), so an install made before a new permission
+    # keeps running, just without what that permission adds.
     env:
       GH_TOKEN: ${{ github.token }}
       KIT_REPO: ${{ inputs.kit_repo }}

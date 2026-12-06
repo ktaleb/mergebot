@@ -4,6 +4,18 @@
 `mergebot.yml`. Where your `.github/workflows/mergebot.yml` can gain something,
 it says so.
 
+## 1.1.2 (2026-12-06)
+
+**Update `.github/workflows/mergebot.yml`:** in the loop job's `permissions`,
+change `statuses: read` to `statuses: write`. Merge that change by hand.
+
+- A green train now moves main under branch protection. GitHub's branch
+  protection does not count check runs from CI the bot started itself, so main
+  refused the move ("2 of 2 required status checks are expected"). The bot now
+  restates each required check that passed in the train's own run as a commit
+  status of the same name, then moves main. Without `statuses: write` the board
+  says so.
+
 ## 1.1.1 (2026-12-05)
 
 Found by the first live runs on a test repo:
@@ -12,7 +24,6 @@ Found by the first live runs on a test repo:
   schedule. The bot looked for the run it had just started before GitHub
   listed it, so the watch job never started; it now finds the train's run
   by its commit and waits for it to appear.
-
 - A PR a fixer repaired no longer reads "waiting for test, lint" for ever.
   CI the bot starts by dispatch is missing from GitHub's PR check summary, so
   the bot now reads the commit's own check runs when a required check is

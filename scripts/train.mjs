@@ -35,6 +35,31 @@ export function split(numbers) {
   return [numbers.slice(0, mid), numbers.slice(mid)].filter((x) => x.length);
 }
 
+/**
+ * Which required checks to restate as commit statuses on the train commit. Pure.
+ * Branch protection does not count check runs from a dispatched workflow (the
+ * only way the job token can start CI), so a green train could never move main.
+ * A commit status of the same name does count. Only a check that PASSED in the
+ * exact run the train read is restated; nothing else ever is.
+ * @param {object[]} checkRuns GET /commits/{sha}/check-runs → check_runs
+ * @param {number} suiteId the train run's check_suite_id
+ * @param {string[]} required
+ */
+export function statusesToMirror(checkRuns, suiteId, required) {
+  return (required ?? []).flatMap((name) => {
+    const r = (checkRuns ?? []).find((c) => c.name === name && c.check_suite?.id === suiteId);
+    return r && r.status === 'completed' && r.conclusion === 'success' ? [{ context: name, target_url: r.html_url ?? '' }] : [];
+  });
+}
+
+function mirrorStatuses(sha, run, required) {
+  const runs = ghJson('api', `repos/${REPO}/commits/${sha}/check-runs?per_page=100`).check_runs;
+  for (const s of statusesToMirror(runs, run.check_suite_id, required)) {
+    ghIn(JSON.stringify({ state: 'success', context: s.context, target_url: s.target_url, description: 'Passed in the train run (restated by mergebot)' }),
+      'api', '-X', 'POST', `repos/${REPO}/statuses/${sha}`, '--input', '-');
+  }
+}
+
 /** The CI run for a commit, newest first, or null. */
 function ciRunFor(ciWorkflow, sha) {
   const runs = ghJson('api', `repos/${REPO}/actions/workflows/${encodeURIComponent(ciWorkflow)}/runs?head_sha=${sha}&per_page=10`).workflow_runs ?? [];
@@ -74,12 +99,19 @@ export function step({ state, config, ready, mainSha, defaultBranch, paused, ope
         state.train = null;
         return { view: null };
       }
+      let noStatuses = false;
+      try { mirrorStatuses(t.sha, run, config.required_checks); } catch (e) {
+        noStatuses = /403|Resource not accessible/.test(String(e.stderr || e.message));
+        log(`could not restate the train's checks as statuses: ${String(e.stderr || e.message).slice(0, 200)}`);
+      }
       try {
         ghIn(JSON.stringify({ sha: t.sha, force: false }), 'api', '-X', 'PATCH', `repos/${REPO}/git/refs/heads/${defaultBranch}`, '--input', '-');
       } catch (e) {
         log(`could not fast-forward ${defaultBranch}: ${String(e.stderr || e.message).slice(0, 300)}`);
         state.train = null;
-        return { view: null, problem: `The train was green but ${defaultBranch} could not be moved to it (branch protection?). See docs/troubleshooting.md.` };
+        return { view: null, problem: noStatuses
+          ? `The train was green but ${defaultBranch} could not be moved to it: the bot needs \`statuses: write\` in \`.github/workflows/mergebot.yml\` (see the 1.1.2 changelog). Until then, merge PRs by hand.`
+          : `The train was green but ${defaultBranch} could not be moved to it (branch protection?). See docs/troubleshooting.md.` };
       }
       log(`landed ${t.prs.map((p) => `#${p.number}`).join(', ')} as ${t.sha.slice(0, 12)}`);
       state.departures = [{ at: new Date(now).toISOString(), prs: t.prs.map((p) => p.number), sha: t.sha }, ...(state.departures ?? [])].slice(0, 10);
