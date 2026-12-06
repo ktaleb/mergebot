@@ -14,3 +14,16 @@ export function botStartedRuns(runs, botLogin) {
     .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
     .map((r) => r.id);
 }
+
+/**
+ * Should the loop look again in a minute? Pure. After a train lands, GitHub
+ * takes a moment to work out whether the other PRs still merge cleanly, and a
+ * PR it has not decided yet (UNKNOWN) is neither sent to the conflict fixer nor
+ * left alone on purpose. Nothing else wakes the loop then, so it would wait for
+ * the hourly schedule. At most three looks in a row, so a PR GitHub never
+ * decides cannot keep the bot awake.
+ */
+export function recheckSoon({ landed, prs, streak }) {
+  if ((streak ?? 0) >= 3) return false;
+  return Boolean(landed?.length) || (prs ?? []).some((p) => !p.draft && p.mergeable === 'UNKNOWN');
+}

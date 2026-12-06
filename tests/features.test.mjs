@@ -6,7 +6,7 @@ import { approveHead, parseCommand } from '../scripts/commands.mjs';
 import { loadConfig } from '../scripts/config.mjs';
 import { declaredDeps, dependencies } from '../scripts/deps.mjs';
 import { jobIdOf, lostRunner } from '../scripts/rerun.mjs';
-import { botStartedRuns } from '../scripts/watch.mjs';
+import { botStartedRuns, recheckSoon } from '../scripts/watch.mjs';
 import { missingRequired, withCommitRuns } from '../scripts/commit-checks.mjs';
 
 const H = (c) => c.repeat(40);
@@ -222,4 +222,11 @@ test('commit checks: a dispatched CI run fills the gap the PR summary leaves', (
   assert.deepEqual(merged.map((c) => `${c.name}:${c.state}`), ['lint:SUCCESS', 'test:SUCCESS', 'build:IN_PROGRESS']);
   assert.equal(checkState(merged, ['test', 'lint']).state, 'green');
   assert.equal(checkState(withCommitRuns([], [{ name: 'test', status: 'completed', conclusion: 'failure' }]), ['test']).state, 'red');
+});
+
+test('recheck: look again after a landing or while GitHub has not decided, at most three times', () => {
+  assert.equal(recheckSoon({ landed: [5], prs: [], streak: 0 }), true);
+  assert.equal(recheckSoon({ landed: [], prs: [{ mergeable: 'UNKNOWN' }], streak: 2 }), true);
+  assert.equal(recheckSoon({ landed: [], prs: [{ mergeable: 'UNKNOWN', draft: true }, { mergeable: 'MERGEABLE' }] }), false);
+  assert.equal(recheckSoon({ landed: [5], prs: [], streak: 3 }), false);
 });

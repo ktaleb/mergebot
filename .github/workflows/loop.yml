@@ -75,6 +75,12 @@ jobs:
     steps:
       - name: Wait for the bot's CI, then wake the loop
         run: |
+          wake() {
+            gh workflow run mergebot.yml -R "$GITHUB_REPOSITORY" --ref "$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)" -f task=loop \
+              || echo "::warning::could not wake the loop; it runs on its schedule"
+          }
+          # GitHub had not yet worked out whether some PR merges cleanly: look again.
+          if [ "$RUNS" = soon ]; then sleep 60; echo "looking again"; wake; exit 0; fi
           [[ "$RUNS" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "::warning::bad run list"; exit 0; }
           end=$(( $(date +%s) + 115 * 60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
@@ -82,8 +88,7 @@ jobs:
               s=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status 2>/dev/null || echo gone)
               if [ "$s" = completed ] || [ "$s" = gone ]; then
                 echo "CI run $id finished; waking the loop"
-                gh workflow run mergebot.yml -R "$GITHUB_REPOSITORY" --ref "$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)" -f task=loop \
-                  || echo "::warning::could not wake the loop; it runs on its schedule"
+                wake
                 exit 0
               fi
             done

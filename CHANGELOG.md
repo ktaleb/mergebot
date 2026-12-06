@@ -15,6 +15,10 @@ change `statuses: read` to `statuses: write`. Merge that change by hand.
   restates each required check that passed in the train's own run as a commit
   status of the same name, then moves main. Without `statuses: write` the board
   says so.
+- A PR that conflicts once a train lands goes to the conflict fixer within a
+  minute or two. GitHub takes a moment to notice the conflict, and nothing
+  woke the bot after that, so it waited for the hourly schedule. The bot now
+  looks again a minute after a landing, or while GitHub has not decided.
 
 ## 1.1.1 (2026-12-05)
 

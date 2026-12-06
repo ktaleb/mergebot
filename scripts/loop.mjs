@@ -25,7 +25,7 @@ import { declaredDeps, dependencies } from './deps.mjs';
 import { BOT_LOGIN, gh, ghJson, REPO, defaultBranch, runUrl, todayUtc, RUN_ID } from './lib.mjs';
 import { marker, records, summarize } from './markers.mjs';
 import { jobIdOf, lostRunner } from './rerun.mjs';
-import { botStartedRuns } from './watch.mjs';
+import { botStartedRuns, recheckSoon } from './watch.mjs';
 import { missingRequired, withCommitRuns } from './commit-checks.mjs';
 import { pruneSent, readState, rollDay, sentFor, writeState } from './state.mjs';
 import { step as trainStep } from './train.mjs';
@@ -538,6 +538,12 @@ export async function main() {
           if (fresh && !ids.includes(run.id)) ids.push(run.id);
         }
         if (ids.length) { appendFileSync(process.env.GITHUB_OUTPUT, `watch=${ids.join(',')}\n`); say(`watching CI run(s) ${ids.join(', ')}; the loop wakes when one finishes`); }
+        else if (recheckSoon({ landed: t.landed, prs, streak: state.recheckStreak })) {
+          state.recheckStreak = (state.recheckStreak ?? 0) + 1;
+          appendFileSync(process.env.GITHUB_OUTPUT, 'watch=soon\n');
+          say('GitHub is still working out which PRs merge cleanly; looking again in a minute');
+        }
+        if (!ids.length && !recheckSoon({ landed: t.landed, prs, streak: 0 })) state.recheckStreak = 0;
       } catch (e) { say(`could not list CI runs to watch: ${String(e.message).slice(0, 150)}`); }
     }
 
