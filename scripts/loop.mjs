@@ -523,8 +523,20 @@ export async function main() {
     // name those runs for the watch job, which wakes the loop when one finishes.
     if (config.ci_workflow && process.env.GITHUB_OUTPUT) {
       try {
-        const runs = ghJson('api', `repos/${REPO}/actions/workflows/${encodeURIComponent(config.ci_workflow)}/runs?event=workflow_dispatch&per_page=30`).workflow_runs;
-        const ids = botStartedRuns(runs, BOT_LOGIN);
+        const list = () => botStartedRuns(ghJson('api', `repos/${REPO}/actions/workflows/${encodeURIComponent(config.ci_workflow)}/runs?event=workflow_dispatch&per_page=30`).workflow_runs, BOT_LOGIN);
+        const ids = list();
+        // The train's run is watched even when the list above missed it: a run
+        // dispatched a moment ago takes a few seconds to be listed, and a fast CI
+        // may already have finished. Either way nothing else wakes the loop for it
+        // (the watch job wakes it at once for a run that has finished).
+        if (state.train?.sha) {
+          const byHead = () => (ghJson('api', `repos/${REPO}/actions/workflows/${encodeURIComponent(config.ci_workflow)}/runs?head_sha=${state.train.sha}&per_page=5`).workflow_runs ?? [])[0];
+          let run = byHead();
+          for (let i = 0; !run && i < 6; i++) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000); run = byHead(); }
+          // A run that finished before this pass began was already acted on here.
+          const fresh = run && (run.status !== 'completed' || Date.parse(run.updated_at) > Date.now() - process.uptime() * 1000);
+          if (fresh && !ids.includes(run.id)) ids.push(run.id);
+        }
         if (ids.length) { appendFileSync(process.env.GITHUB_OUTPUT, `watch=${ids.join(',')}\n`); say(`watching CI run(s) ${ids.join(', ')}; the loop wakes when one finishes`); }
       } catch (e) { say(`could not list CI runs to watch: ${String(e.message).slice(0, 150)}`); }
     }

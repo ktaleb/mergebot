@@ -8,6 +8,11 @@ it says so.
 
 Found by the first live runs on a test repo:
 
+- A train whose CI finishes within seconds no longer waits for the hourly
+  schedule. The bot looked for the run it had just started before GitHub
+  listed it, so the watch job never started; it now finds the train's run
+  by its commit and waits for it to appear.
+
 - A PR a fixer repaired no longer reads "waiting for test, lint" for ever.
   CI the bot starts by dispatch is missing from GitHub's PR check summary, so
   the bot now reads the commit's own check runs when a required check is
