@@ -6,6 +6,8 @@ it says so.
 
 ## 1.1.1 (2026-12-05)
 
+- A PR the bot fixed no longer reads "waiting for test, lint" for ever: CI the bot starts by dispatch is not in GitHub's PR check summary, so the bot now reads the commit's own check runs when a required check is missing.
+
 Found by the first live run on a test repo:
 
 - A train now merges as soon as its CI passes. GitHub sends no "CI finished"

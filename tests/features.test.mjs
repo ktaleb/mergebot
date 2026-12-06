@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assess, autoApprovable, autoApproveOn } from '../scripts/assess.mjs';
+import { assess, autoApprovable, autoApproveOn, checkState } from '../scripts/assess.mjs';
 import { parseTicks, render, stepsFor } from '../scripts/board.mjs';
 import { approveHead, parseCommand } from '../scripts/commands.mjs';
 import { loadConfig } from '../scripts/config.mjs';
 import { declaredDeps, dependencies } from '../scripts/deps.mjs';
 import { jobIdOf, lostRunner } from '../scripts/rerun.mjs';
 import { botStartedRuns } from '../scripts/watch.mjs';
+import { missingRequired, withCommitRuns } from '../scripts/commit-checks.mjs';
 
 const H = (c) => c.repeat(40);
 const NOW = Date.parse('2026-12-04T12:00:00Z');
@@ -206,4 +207,19 @@ test('watch: only CI runs the bot dispatched and that are still going, oldest fi
   ];
   assert.deepEqual(botStartedRuns(runs, bot), [1, 3]);
   assert.deepEqual(botStartedRuns(undefined, bot), []);
+});
+
+test('commit checks: a dispatched CI run fills the gap the PR summary leaves', () => {
+  const summary = [{ name: 'lint', state: 'SUCCESS', url: '' }];
+  assert.deepEqual(missingRequired(summary, ['test', 'lint']), ['test']);
+  assert.deepEqual(missingRequired(summary, ['lint']), []);
+  const runs = [
+    { name: 'test', status: 'completed', conclusion: 'success', html_url: 'u' },
+    { name: 'lint', status: 'completed', conclusion: 'failure', html_url: 'u' },
+    { name: 'build', status: 'in_progress', conclusion: null, html_url: 'u' },
+  ];
+  const merged = withCommitRuns(summary, runs);
+  assert.deepEqual(merged.map((c) => `${c.name}:${c.state}`), ['lint:SUCCESS', 'test:SUCCESS', 'build:IN_PROGRESS']);
+  assert.equal(checkState(merged, ['test', 'lint']).state, 'green');
+  assert.equal(checkState(withCommitRuns([], [{ name: 'test', status: 'completed', conclusion: 'failure' }]), ['test']).state, 'red');
 });

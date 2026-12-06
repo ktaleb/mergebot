@@ -26,6 +26,7 @@ import { BOT_LOGIN, gh, ghJson, REPO, defaultBranch, runUrl, todayUtc, RUN_ID } 
 import { marker, records, summarize } from './markers.mjs';
 import { jobIdOf, lostRunner } from './rerun.mjs';
 import { botStartedRuns } from './watch.mjs';
+import { missingRequired, withCommitRuns } from './commit-checks.mjs';
 import { pruneSent, readState, rollDay, sentFor, writeState } from './state.mjs';
 import { step as trainStep } from './train.mjs';
 import { gatherFacts, healthLines } from './setup.mjs';
@@ -102,7 +103,7 @@ function commitOids() {
   return new Map(data.data.repository.pullRequests.nodes.map((p) => [p.number, p.commits.nodes.map((c) => c.commit.oid)]));
 }
 
-function openPrs(stacked) {
+function openPrs(stacked, required = []) {
   const fields = 'number,title,url,body,headRefOid,headRefName,isDraft,baseRefName,isCrossRepository,labels,mergeable,additions,deletions,changedFiles,files,statusCheckRollup';
   const list = ghJson('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '100', '--json', fields);
   const oids = stacked ? commitOids() : new Map();
@@ -122,6 +123,13 @@ function openPrs(stacked) {
         url: c.detailsUrl ?? c.targetUrl ?? '',
       })),
     };
+  }).map((p) => {
+    // CI the bot dispatched (after a fix) is not in the PR's summary.
+    if (!missingRequired(p.checks, required).length) return p;
+    try {
+      const runs = ghJson('api', `repos/${REPO}/commits/${p.head}/check-runs?per_page=100`).check_runs;
+      return { ...p, checks: withCommitRuns(p.checks, runs) };
+    } catch { return p; }
   });
 }
 
@@ -272,7 +280,7 @@ export async function main() {
     processed = { body, ticks: ticksNow, readAt };
 
     // 2. THE OPEN PRs, and the commands typed on them.
-    const prs = openPrs(config.stacked);
+    const prs = openPrs(config.stacked, config.required_checks);
     const byNum = new Map(prs.map((p) => [p.number, p]));
     pruneSent(state, prs.map((p) => p.number));
     const approveCmds = [];
